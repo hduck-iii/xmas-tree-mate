@@ -29,6 +29,14 @@ jobs:
       - name: 앱에 업데이트 저장소 이름 넣기
         shell: bash
         run: npm pkg set "updateRepo=$GITHUB_REPOSITORY"
+      # 설치 파일·포터블 exe를 동시에 올리면 같은 이름의 릴리스가 두 개 생길 수 있어서,
+      # 릴리스를 먼저 하나만 만들어 두고 파일은 거기에 올린다.
+      - name: 릴리스 미리 만들기
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "${GITHUB_REF_NAME#v}" --notes "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: 빌드하고 릴리스에 올리기
         shell: bash
         run: npx electron-builder --win nsis portable --x64 --publish always -c.publish.owner="${GITHUB_REPOSITORY%%/*}" -c.publish.repo="${GITHUB_REPOSITORY#*/}"
