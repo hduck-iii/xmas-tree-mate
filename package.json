@@ -1,0 +1,96 @@
+{
+  "name": "xmas-tree-mate",
+  "productName": "Xmas Tree Mate",
+  "version": "1.6.0",
+  "description": "바탕화면 3D 크리스마스 트리 + 뽀모도로 타이머",
+  "main": "main.js",
+  "author": "Haha",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable --publish never",
+    "build:setup": "electron-builder --win nsis --publish never",
+    "build:mac": "electron-builder --mac zip --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.4.1",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.haha.xmastreemate",
+    "productName": "Xmas Tree Mate",
+    "files": [
+      "main.js",
+      "preload.js",
+      "updater.js",
+      "renderer/**",
+      "assets/**",
+      "package.json",
+      "!**/node_modules/uiohook-napi/{src,libuiohook,binding.gyp}/**",
+      "!**/node_modules/uiohook-napi/prebuilds/linux*/**"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.ico",
+      "files": [
+        "!**/node_modules/uiohook-napi/prebuilds/darwin*/**"
+      ],
+      "signExecutable": false,
+      "legalTrademarks": "Xmas Tree Mate"
+    },
+    "portable": {
+      "artifactName": "XmasTreeMate.exe"
+    },
+    "asarUnpack": [
+      "**/node_modules/uiohook-napi/prebuilds/**"
+    ],
+    "npmRebuild": false,
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "extendInfo": {
+        "LSUIElement": true
+      },
+      "artifactName": "XmasTreeMate-mac-${arch}.${ext}",
+      "files": [
+        "!**/node_modules/uiohook-napi/prebuilds/win32*/**"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Xmas Tree Mate",
+      "runAfterFinish": true,
+      "artifactName": "XmasTreeMate-Setup.exe",
+      "include": "build/installer.nsh",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "uninstallDisplayName": "Xmas Tree Mate",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "github",
+      "releaseType": "release"
+    }
+  },
+  "dependencies": {
+    "uiohook-napi": "^1.5.5"
+  },
+  "updateRepo": ""
+}
