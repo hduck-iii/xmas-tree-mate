@@ -36,6 +36,7 @@
       </defs>
     </svg>
     <div id="stage">
+    <canvas id="fw"></canvas>
     <canvas id="scene"></canvas>
 
     <div id="toolbar" class="ui">
@@ -44,6 +45,9 @@
       </button>
       <button id="btnSparkle" class="ui tb" title="지금 효과 보기">
         <svg viewBox="0 0 24 24"><path d="M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>
+      </button>
+      <button id="btnToday" class="ui tb work-only" title="오늘 일정 (반차·오늘만 시간 바꾸기·야근)">
+        <svg viewBox="0 0 24 24"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2h2zM5 9v10h14V9zm2 2h4v4H7z"/></svg>
       </button>
       <button id="btnSettings" class="ui tb" title="설정">
         <svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 000-2l2.1-1.6-2-3.5-2.5 1a7.5 7.5 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.5 7.5 0 00-1.7 1l-2.5-1-2 3.5L6.5 11a7.6 7.6 0 000 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>
@@ -55,8 +59,11 @@
 
     <div id="bubble" class="ui" title="클릭하면 다른 문구로 바뀌어요"><span id="bubbleText"></span></div>
 
-    <div id="pill" class="ui">
-      <svg id="pillIcon" viewBox="0 0 24 24" aria-hidden="true"><use id="pillUse" href="#ic-winter" /></svg><span id="pillLabel">집중</span><span id="pillText">25:00</span>
+    <div id="bottomBar">
+      <div id="pill" class="ui">
+        <svg id="pillIcon" viewBox="0 0 24 24" aria-hidden="true"><use id="pillUse" href="#ic-winter" /></svg><span id="pillLabel">집중</span><span id="pillText">25:00</span>
+      </div>
+      <button id="leaveBtn" class="ui" type="button" title="야근 끝! 누르면 지금 시각으로 야근 시간이 기록돼요" hidden>🏃 퇴근</button>
     </div>
 
     </div>
@@ -81,11 +88,102 @@
           <p class="hint" id="seasonHint"></p>
         </section>
 
+        <section id="todaySec" class="work-only today-sec">
+          <h2>오늘 일정 <small id="todayDate"></small></h2>
+          <div class="today-card">
+            <div class="today-hours"><b id="todayHours">09:00 – 18:00</b><span id="todayTag" class="tag" hidden></span></div>
+            <div id="todaySub" class="today-sub"></div>
+          </div>
+          <div class="row">
+            <label>오늘은</label>
+            <div class="seg" id="dayType">
+              <button type="button" data-v="normal">평소</button><button type="button" data-v="outside">외근</button><button type="button" data-v="vacation">휴가</button>
+            </div>
+          </div>
+          <div id="dayMore">
+            <div class="row">
+              <label>반차</label>
+              <div class="seg" id="dayLeave">
+                <button type="button" data-v="none">없음</button><button type="button" data-v="half">반차</button><button type="button" data-v="quarter">반반차</button>
+              </div>
+            </div>
+            <div class="row sub" id="leaveWhenRow">
+              <label>언제</label>
+              <div class="seg" id="dayLeaveWhen"><button type="button" data-v="am">오전</button><button type="button" data-v="pm">오후</button></div>
+            </div>
+            <div class="row">
+              <label>오늘만 시간</label>
+              <span class="times"><input type="time" id="dayStart" aria-label="오늘 출근 시간" /><i>~</i><input type="time" id="dayEnd" aria-label="오늘 퇴근 시간" /></span>
+            </div>
+            <button id="dayTimesReset" class="link-btn" type="button" hidden>↩ 평소 시간으로 되돌리기</button>
+            <p class="hint" id="dayHint">여기서 바꾼 건 <b>오늘 하루만</b> 쓰여요. 내일은 다시 평소 시간으로 돌아가요.</p>
+          </div>
+          <div id="otBox" class="ot-box">
+            <button id="btnOvertime" class="primary rainy" type="button">☔ 오늘은 야근</button>
+            <div id="otOn" hidden>
+              <div class="row">
+                <label>예상 퇴근</label>
+                <input type="time" id="otUntil" aria-label="야근 끝나는 예상 시간" />
+              </div>
+              <p id="otMsg" class="ot-msg"></p>
+              <div class="btn-row">
+                <button id="btnLeave" class="primary" type="button">🏃 퇴근하기</button>
+                <button id="btnOtCancel" class="ghost" type="button">야근 취소</button>
+              </div>
+            </div>
+            <div id="leftBox" hidden>
+              <p id="leftMsg" class="ot-msg"></p>
+              <button id="btnUnleave" class="ghost" type="button">↩ 퇴근 취소</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="otSec" class="work-only">
+          <h2>야근 기록</h2>
+          <div class="ot-stats">
+            <div class="tile"><span>이번 주</span><b id="otWeek">0분</b><small id="otWeekDays"></small></div>
+            <div class="tile"><span>이번 달</span><b id="otMonth">0분</b><small id="otMonthDays"></small></div>
+            <div class="tile"><span>올해</span><b id="otYear">0분</b><small id="otYearDays"></small></div>
+          </div>
+          <details class="ot-more">
+            <summary>날짜별 · 월별 보기</summary>
+            <h3>최근 야근</h3>
+            <ul id="otRecent" class="ot-list"></ul>
+            <h3>올해 월별</h3>
+            <ul id="otMonths" class="ot-list"></ul>
+          </details>
+          <p class="hint">야근하는 날은 퇴근 시간이 정해져 있지 않아요. <b>퇴근 버튼</b>을 누른 시각에서 그날 퇴근 시간을 뺀 만큼 기록돼요. 버튼을 못 누르고 컴퓨터를 끄면 마지막으로 켜져 있던 시각으로 기록돼요.</p>
+        </section>
+
+        <section>
+          <h2>출퇴근 시간</h2>
+          <label class="toggle"><input type="checkbox" data-key="workMode" /><span>출퇴근 시간에 맞춰 집중·휴식 돌리기</span></label>
+          <div class="work-only">
+            <div class="row">
+              <label>출근 · 퇴근</label>
+              <span class="times"><input type="time" data-key="workStart" aria-label="출근 시간" /><i>~</i><input type="time" data-key="workEnd" aria-label="퇴근 시간" /></span>
+            </div>
+            <div class="row">
+              <label>점심시간</label>
+              <span class="times"><input type="time" data-key="lunchStart" aria-label="점심 시작" /><i>~</i><input type="time" data-key="lunchEnd" aria-label="점심 끝" /></span>
+            </div>
+            <div class="row">
+              <label>일하는 요일</label>
+              <div class="days" data-key="workDays">
+                <button type="button" data-d="1">월</button><button type="button" data-d="2">화</button><button type="button" data-d="3">수</button><button type="button" data-d="4">목</button><button type="button" data-d="5">금</button><button type="button" data-d="6">토</button><button type="button" data-d="0">일</button>
+              </div>
+            </div>
+            <p class="hint">출근 시각부터 아래 집중·휴식 시간이 차례로 돌아가고, 점심시간엔 쉬었다가 점심이 끝나는 시각부터 다시 돌아요. 반차·휴가·외근처럼 하루만 바뀌는 날은 위 <b>오늘 일정</b>에서 바꾸세요.</p>
+            <label class="toggle"><input type="checkbox" data-key="endFireworks" /><span>퇴근 1분 전에 불꽃놀이</span></label>
+            <button id="previewFw" class="primary soft" type="button">🎆 불꽃놀이 미리보기</button>
+          </div>
+        </section>
+
         <section>
           <h2>뽀모도로 타이머</h2>
           <div class="now">
             <div class="now-time"><span id="nowLabel">집중</span> <b id="nowTime">25:00</b></div>
-            <div class="now-btns">
+            <div class="now-btns manual-only">
               <button id="tToggle" title="일시정지 / 시작">⏯</button>
               <button id="tReset" title="처음부터 다시">⟲</button>
               <button id="tSkip" title="다음 단계로 건너뛰기">⏭</button>
@@ -103,8 +201,8 @@
               <button type="button" data-d="-1">−</button><output></output><button type="button" data-d="1">+</button>
             </div>
           </div>
-          <p class="hint">시간이 될 때마다 계절 효과가 나와요. 휴식을 ‘없음’으로 두면 집중 시간마다 반복해요. 시간을 바꾸면 지금 단계가 새로 시작돼요.</p>
-          <label class="toggle"><input type="checkbox" data-key="autoStart" /><span>앱을 켜면 타이머 바로 시작</span></label>
+          <p class="hint">시간이 될 때마다 계절 효과가 나와요. 휴식을 ‘없음’으로 두면 집중 시간마다 반복해요.<span class="manual-only"> 시간을 바꾸면 지금 단계가 새로 시작돼요.</span><span class="work-only"> 출근 시각을 기준으로 시계에 맞춰 돌아가요.</span></p>
+          <label class="toggle manual-only"><input type="checkbox" data-key="autoStart" /><span>앱을 켜면 타이머 바로 시작</span></label>
         </section>
 
         <section>

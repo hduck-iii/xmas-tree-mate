@@ -26,6 +26,14 @@ const DEFAULTS = {
   focusMin: 25,
   breakMin: 5,
   autoStart: true,
+  // 출퇴근 시간 (켜 두면 출근 시각을 기준으로 집중/휴식이 돌아감)
+  workMode: true,
+  workStart: '09:00',
+  workEnd: '18:00',
+  lunchStart: '12:00',
+  lunchEnd: '13:00',
+  workDays: [1, 2, 3, 4, 5],
+  endFireworks: true,
   sparkleSec: 20,
   palette: 'warm',
   idleBrightness: 60,
@@ -67,6 +75,10 @@ let winState = {};
 let treeWin = null;
 let tray = null;
 let dragTimer = null;
+let W = null; // renderer/work-schedule.mjs (출퇴근 일정 계산)
+let day = null; // 오늘 하루만 쓰는 일정 (반차·오늘만 시간·휴가·야근)
+let rawDay = null;
+let otLog = {}; // 야근 기록 { 'YYYY-MM-DD': 분 }
 
 // ---------------- 설정 저장/불러오기 ----------------
 const dataFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -76,6 +88,8 @@ function loadData() {
     const raw = JSON.parse(fs.readFileSync(dataFile(), 'utf8'));
     settings = sanitize({ ...DEFAULTS, ...(raw.settings || {}) });
     winState = raw.window || {};
+    rawDay = raw.day || null;
+    otLog = raw.overtime && typeof raw.overtime === 'object' ? raw.overtime : {};
   } catch {
     settings = { ...DEFAULTS };
     winState = {};
@@ -88,7 +102,7 @@ function saveData() {
   saveTimer = setTimeout(() => {
     try {
       fs.mkdirSync(path.dirname(dataFile()), { recursive: true });
-      fs.writeFileSync(dataFile(), JSON.stringify({ settings, window: winState }, null, 2), 'utf8');
+      fs.writeFileSync(dataFile(), JSON.stringify({ settings, window: winState, day, overtime: otLog }, null, 2), 'utf8');
     } catch (e) {
       console.error('설정 저장 실패', e);
     }
@@ -96,6 +110,11 @@ function saveData() {
 }
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function validHM(v) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(v ?? '').trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
+}
 const step5 = (v) => Math.round(v / 5) * 5;
 
 function sanitize(s) {
@@ -116,6 +135,10 @@ function sanitize(s) {
   o.cheerMin = [0, 5, 10, 15, 30].includes(Number(o.cheerMin)) ? Number(o.cheerMin) : 10;
   for (const k of ['typing', 'cheerRemain5', 'cheerStart']) o[k] = !!o[k];
   o.cheers = String(o.cheers ?? DEFAULTS.cheers).slice(0, 2000);
+  o.workMode = !!o.workMode;
+  o.endFireworks = !!o.endFireworks;
+  for (const k of ['workStart', 'workEnd', 'lunchStart', 'lunchEnd']) o[k] = validHM(o[k]) || DEFAULTS[k];
+  o.workDays = Array.isArray(o.workDays) ? [...new Set(o.workDays.map(Number).filter((n) => n >= 0 && n <= 6))].sort() : DEFAULTS.workDays.slice();
   return o;
 }
 
@@ -124,7 +147,23 @@ const timer = { phase: 'focus', running: false, endAt: 0, remainingMs: 0 };
 
 const durMs = (phase) => (phase === 'break' ? settings.breakMin : settings.focusMin) * 60000;
 
+const workOn = () => !!(W && day && settings.workMode);
+
 function timerState() {
+  if (workOn()) {
+    const w = W.workState(settings, day, Date.now());
+    return {
+      work: true,
+      phase: w.phase,
+      running: true,
+      endAt: w.endsAt,
+      since: w.since,
+      reason: w.sched.reason,
+      remainingMs: w.endsAt ? Math.max(0, w.endsAt - Date.now()) : 0,
+      focusMin: settings.focusMin,
+      breakMin: settings.breakMin,
+    };
+  }
   return {
     phase: timer.phase,
     running: timer.running,
@@ -175,6 +214,7 @@ function tempBubble(message, seconds) {
   toTree('bubble', { message, seconds });
 }
 function initialBubble() {
+  if (workOn() && !['focus', 'break'].includes(W.workState(settings, day, Date.now()).phase)) return todaySummary();
   return timer.phase === 'break' ? '잠깐 쉬어 가는 중이에요 ☕' : pickCheer() || '잘하고 있어요 ✨';
 }
 function pickCheer(exclude = bubbleMsg) {
@@ -183,12 +223,21 @@ function pickCheer(exclude = bubbleMsg) {
   const pool = lines.length > 1 ? lines.filter((l) => l !== exclude) : lines;
   return pool[Math.floor(Math.random() * pool.length)];
 }
+// 지금 단계의 시작·끝 (출퇴근 모드면 시계 기준, 아니면 뽀모도로 타이머)
+function phaseInfo() {
+  if (workOn()) {
+    const w = W.workState(settings, day, Date.now());
+    return { phase: w.phase, running: true, endAt: w.endsAt, startAt: w.startAt };
+  }
+  return { phase: timer.phase, running: timer.running, endAt: timer.endAt, startAt: timer.endAt - durMs(timer.phase) };
+}
 function cheerTick() {
-  if (timer.phase !== 'focus' || !timer.running) return;
-  const dur = durMs('focus');
-  const remain = timer.endAt - Date.now();
-  const elapsed = dur - remain;
-  if (settings.cheerRemain5 && !cheer.remain5Done && settings.focusMin >= 15 && remain <= 5 * 60000 && remain > 60000) {
+  const p = phaseInfo();
+  if (p.phase !== 'focus' || !p.running || !p.endAt) return;
+  const remain = p.endAt - Date.now();
+  const elapsed = Date.now() - p.startAt;
+  const durMin = (p.endAt - p.startAt) / 60000;
+  if (settings.cheerRemain5 && !cheer.remain5Done && durMin >= 15 && remain <= 5 * 60000 && remain > 60000) {
     cheer.remain5Done = true;
     setBubble('5분 남았어요, 마무리 🔥');
     return;
@@ -208,6 +257,8 @@ function startPhase(phase) {
 }
 
 function timerToggle() {
+  // 출퇴근 모드에선 시계 따라 도는 거라 멈출 수 없음 → 오늘 일정을 잠깐 보여 줌
+  if (workOn()) return tempBubble(todaySummary(), 6);
   if (timer.running) {
     timer.remainingMs = Math.max(0, timer.endAt - Date.now());
     timer.running = false;
@@ -255,7 +306,8 @@ function fireSparkle(kind) {
 }
 
 setInterval(() => {
-  if (timer.running && Date.now() >= timer.endAt) {
+  if (workOn()) workTick();
+  else if (timer.running && Date.now() >= timer.endAt) {
     const ended = timer.phase;
     fireSparkle(ended);
     startPhase(nextPhase(ended));
@@ -263,6 +315,200 @@ setInterval(() => {
   cheerTick();
   refreshTray();
 }, 250);
+
+// ---------------- 출퇴근 · 반차 · 야근 ----------------
+let lastWork = null;
+
+function workPublic() {
+  if (!W || !day) return { mode: false, ready: false };
+  const now = Date.now();
+  const w = W.workState(settings, day, now);
+  const sc = w.sched;
+  let otMin = 0;
+  if (w.phase === 'overtime') otMin = (now - w.since) / 60000;
+  else if (day.leftAt && day.overtime) otMin = otLog[day.date] || 0;
+  return {
+    mode: settings.workMode,
+    ready: true,
+    date: day.date,
+    dow: sc.dow,
+    phase: w.phase,
+    endsAt: w.endsAt,
+    since: w.since,
+    sched: {
+      off: sc.off,
+      reason: sc.reason,
+      start: sc.off ? null : W.min2hm(sc.start),
+      end: sc.off ? null : W.min2hm(sc.end),
+      lunch: sc.lunch ? sc.lunch.map(W.min2hm) : null,
+      leave: W.leaveLabel(day),
+    },
+    base: { start: settings.workStart, end: settings.workEnd, lunch: [settings.lunchStart, settings.lunchEnd] },
+    day: { type: day.type, leave: day.leave, leaveWhen: day.leaveWhen, start: day.start, end: day.end, overtime: day.overtime, otUntil: day.otUntil, leftAt: day.leftAt, leftAuto: day.leftAuto },
+    otMin: Math.round(otMin),
+    rain: settings.workMode && day.overtime && !day.leftAt,
+    stats: W.otStats(otLog, now),
+  };
+}
+function broadcastWork() {
+  broadcast('work:state', workPublic());
+}
+
+function todaySummary() {
+  const P = workPublic();
+  if (!P.ready) return '';
+  if (P.sched.off) {
+    if (P.sched.reason === 'vacation') return '오늘은 휴가예요 🏖 푹 쉬어요';
+    if (P.sched.reason === 'leave') return '오늘은 쉬는 날이에요 ☕';
+    return '오늘은 쉬는 날이에요 ☕ 좋은 하루 보내요';
+  }
+  let t = `오늘 ${P.sched.start}–${P.sched.end}`;
+  if (P.sched.leave) t += ` · ${P.sched.leave}`;
+  if (P.sched.lunch) t += ` · 점심 ${P.sched.lunch[0]}`;
+  if (P.day.overtime && !P.day.leftAt) t += P.day.otUntil ? ` · 야근 ${P.day.otUntil}까지 ☔` : ' · 야근 ☔';
+  return t;
+}
+
+// 날짜가 바뀌면 오늘 일정을 새로. 야근이 자정을 넘기면 다음 날 오후 1시까지는 어제 일정으로 이어감 (밤샘 대비)
+function rolloverDay(now) {
+  const key = W.dateKey(now);
+  if (day.date === key) return;
+  if (day.overtime && !day.leftAt) {
+    const cutoff = W.at(day.date, 1440 + 13 * 60);
+    if (now < cutoff) return;
+    // 퇴근 버튼을 안 누르고 지나감: 앱이 꺼져 있었으면 마지막으로 켜져 있던 시각, 계속 켜져 있었으면 예정 퇴근 시각으로 기록
+    const sc = W.daySchedule(settings, day, day.date);
+    const planned = W.otUntilAt(day, sc);
+    const leftAt = day.lastSeen && day.lastSeen < cutoff - 10 * 60000 ? day.lastSeen : planned || cutoff;
+    closeOvertime(leftAt, true);
+    log('overtime auto-closed', day.date, otLog[day.date] || 0);
+  }
+  day = W.freshDay(key);
+  lastWork = null;
+  saveData();
+  broadcastWork();
+  emitTimer();
+}
+
+function closeOvertime(leftAt, auto) {
+  const sc = W.daySchedule(settings, day, day.date);
+  const min = sc.off ? 0 : Math.max(0, Math.round((leftAt - W.at(day.date, sc.end)) / 60000));
+  if (min > 0) otLog[day.date] = min;
+  else delete otLog[day.date];
+  day.leftAt = leftAt;
+  day.leftAuto = !!auto;
+  return min;
+}
+
+function onWorkTransition(prev, cur) {
+  const p = prev.phase;
+  const c = cur.phase;
+  if ((p === 'focus' || p === 'break') && (c === 'focus' || c === 'break')) return fireSparkle(p);
+  if (c === 'lunch') {
+    toTree('sparkle', { kind: 'lunch' });
+    return setBubble('점심시간이에요! 맛있게 드세요 🍱');
+  }
+  if (p === 'lunch' && c === 'focus') return setBubble('점심 끝! 오후도 같이 힘내요 💪');
+  if (p === 'before' && c === 'focus') return setBubble('출근! 오늘도 옆에서 응원할게요 🎄');
+  if (c === 'after') return setBubble('퇴근 시간이에요! 오늘도 수고했어요 🎉');
+  if (c === 'overtime') return setBubble('야근 시작… 끝나면 아래 퇴근 버튼을 눌러 주세요 ☔');
+}
+
+function workTick() {
+  const now = Date.now();
+  rolloverDay(now);
+  const w = W.workState(settings, day, now);
+  if (lastWork && lastWork.key !== w.key) {
+    onWorkTransition(lastWork, w);
+    resetCheer();
+    emitTimer();
+    broadcastWork();
+  } else if (!lastWork) {
+    resetCheer();
+    emitTimer();
+  }
+  lastWork = w;
+  // 퇴근 1분 전: 트리 뒤에서 불꽃놀이 (야근하는 날은 빼고)
+  if (settings.endFireworks && !day.overtime && !day.leftAt && w.E && now >= w.E - 60000 && now < w.E && day.fw !== w.E) {
+    day.fw = w.E;
+    toTree('fireworks', { until: w.E + 5000 });
+    setBubble('퇴근 1분 전! 오늘도 정말 수고했어요 🎆');
+    if (settings.notify && Notification.isSupported()) new Notification({ title: 'Xmas Tree Mate', body: '퇴근 1분 전이에요 🎆', silent: true, icon: ICON }).show();
+  }
+  if (w.phase === 'overtime') {
+    // 예정한 야근 시간이 되면 한 번 알려 줌
+    if (w.endsAt && now >= w.endsAt && !day.otRemind) {
+      day.otRemind = true;
+      setBubble('예정한 퇴근 시간이에요! 끝났으면 퇴근 버튼을 눌러 주세요 🏃');
+      saveData();
+    }
+    // 앱이 꺼져도 언제까지 켜져 있었는지 남겨 둠 (퇴근 버튼을 못 눌렀을 때 기록용)
+    if (now - day.lastSeen > 60000) {
+      day.lastSeen = now;
+      saveData();
+    }
+  }
+}
+
+function workChanged() {
+  lastWork = null;
+  saveData();
+  broadcastWork();
+  emitTimer();
+}
+
+function setDay(partial) {
+  if (!W || !day) return workPublic();
+  const p = { ...(partial || {}) };
+  const prevOt = day.overtime;
+  // 휴가로 바꾸면 반차·시간 변경·야근은 의미 없음
+  if (p.type === 'vacation') Object.assign(p, { leave: 'none', start: null, end: null, overtime: false, otUntil: null });
+  day = W.sanitizeDay({ ...day, ...p, date: day.date }, day.date);
+  if (day.overtime && !prevOt) {
+    day.otRemind = false;
+    if (!day.otUntil) {
+      const sc = W.daySchedule(settings, day, day.date);
+      day.otUntil = sc.off ? null : W.min2hm(sc.end + 180);
+    }
+    setBubble(`오늘은 야근이에요${day.otUntil ? ` (${day.otUntil}까지 예정)` : ''}… 비가 오네요 ☔`);
+  } else if (!day.overtime && prevOt && !day.leftAt) {
+    setBubble('야근 취소! 제시간에 퇴근해요 🌤');
+  }
+  if ('otUntil' in p) day.otRemind = false;
+  workChanged();
+  return workPublic();
+}
+
+function leaveWork() {
+  if (!workOn() || day.leftAt) return workPublic();
+  const now = Date.now();
+  if (day.overtime) {
+    const min = closeOvertime(now, false);
+    setBubble(min > 0 ? `야근 ${W.fmtDur(min)}, 정말 수고했어요 🌙 조심히 들어가요` : '퇴근! 오늘도 수고했어요 🎉');
+  } else {
+    day.leftAt = now;
+    setBubble('퇴근! 오늘도 수고했어요 🎉');
+  }
+  toTree('fireworks', { until: now + 6000 });
+  log('leave', day.date, day.overtime ? otLog[day.date] || 0 : '-');
+  workChanged();
+  return workPublic();
+}
+
+function undoLeave() {
+  if (!W || !day || !day.leftAt) return workPublic();
+  if (day.overtime) delete otLog[day.date];
+  day.leftAt = null;
+  day.leftAuto = false;
+  setBubble('퇴근 취소! 다시 같이 있어요 🎄');
+  workChanged();
+  return workPublic();
+}
+
+function openWork() {
+  openSettings();
+  setTimeout(() => broadcast('work:focus'), 350);
+}
 
 // ---------------- 기록 (문제 생기면 %APPDATA%\Xmas Tree Mate\log.txt 확인) ----------------
 function log(...args) {
@@ -505,9 +751,7 @@ function buildMenu() {
       ].map(([v, label]) => ({ label, type: 'radio', checked: settings.season === v, click: () => updateSettings({ season: v }) })),
     },
     { type: 'separator' },
-    { label: timer.running ? '⏸ 타이머 일시정지' : '▶ 타이머 시작', click: timerToggle },
-    { label: '⟲ 처음부터 다시', click: timerReset },
-    { label: timer.phase === 'focus' && settings.breakMin > 0 ? '⏭ 휴식으로 건너뛰기' : '⏭ 다음 집중으로 건너뛰기', click: timerSkip },
+    ...workMenu(),
     { type: 'separator' },
     {
       label: '크기',
@@ -528,13 +772,36 @@ function buildMenu() {
   ]);
 }
 
+function workMenu() {
+  if (!workOn()) {
+    return [
+      { label: timer.running ? '⏸ 타이머 일시정지' : '▶ 타이머 시작', click: timerToggle },
+      { label: '⟲ 처음부터 다시', click: timerReset },
+      { label: timer.phase === 'focus' && settings.breakMin > 0 ? '⏭ 휴식으로 건너뛰기' : '⏭ 다음 집중으로 건너뛰기', click: timerSkip },
+    ];
+  }
+  const P = workPublic();
+  const items = [{ label: '📅 오늘 일정…', click: openWork }];
+  if (!P.sched.off && !P.day.leftAt) {
+    if (P.day.overtime) items.push({ label: '🌤 야근 취소', click: () => setDay({ overtime: false }) });
+    else items.push({ label: '☔ 오늘은 야근', click: () => (setDay({ overtime: true }), openWork()) });
+  }
+  if (P.phase === 'overtime' || (P.day.overtime && !P.day.leftAt)) items.push({ label: '🏃 퇴근하기', click: leaveWork });
+  if (P.day.leftAt) items.push({ label: '↩ 퇴근 취소', click: undoLeave });
+  return items;
+}
+
 let lastTip = '';
 function refreshTray() {
   if (!tray) return;
   const st = timerState();
   const m = Math.ceil(st.remainingMs / 60000);
-  const label = st.phase === 'break' ? '휴식' : '집중';
-  const tip = `Xmas Tree Mate · ${label} ${m}분 남음${st.running ? '' : ' (일시정지)'}`;
+  const LABEL = { focus: '집중', break: '휴식', lunch: '점심', before: '출근 전', after: '퇴근', done: '퇴근', overtime: '야근', off: '쉬는 날' };
+  const label = LABEL[st.phase] || '집중';
+  let tip;
+  if (st.work && st.phase === 'overtime') tip = `Xmas Tree Mate · 야근 ${W.fmtDur((Date.now() - st.since) / 60000)}째`;
+  else if (st.work && !st.endAt) tip = `Xmas Tree Mate · ${label}`;
+  else tip = `Xmas Tree Mate · ${label} ${m}분 남음${st.running ? '' : ' (일시정지)'}`;
   if (tip !== lastTip) {
     tray.setToolTip(tip);
     lastTip = tip;
@@ -830,8 +1097,16 @@ function updateSettings(partial) {
     emitTimer();
   }
   if (settings.typing !== prev.typing) syncTypingHook();
+  const workKeys = ['workMode', 'workStart', 'workEnd', 'lunchStart', 'lunchEnd', 'focusMin', 'breakMin'];
+  if (workKeys.some((k) => settings[k] !== prev[k]) || String(settings.workDays) !== String(prev.workDays)) {
+    lastWork = null;
+    if (!settings.workMode && prev.workMode) startPhase('focus');
+    broadcastWork();
+    emitTimer();
+  }
   if (settings.cheerMin !== prev.cheerMin) {
-    const elapsed = timer.running ? durMs('focus') - (timer.endAt - Date.now()) : 0;
+    const pi = phaseInfo();
+    const elapsed = pi.running && pi.startAt ? Date.now() - pi.startAt : 0;
     cheer.next = settings.cheerMin > 0 ? (Math.floor(elapsed / (settings.cheerMin * 60000)) + 1) * settings.cheerMin * 60000 : Infinity;
   }
   broadcast('settings:changed', settings);
@@ -848,6 +1123,12 @@ ipcMain.handle('update:install', () => installUpdate());
 ipcMain.on('update:page', openUpdatePage);
 ipcMain.handle('login:status', () => (loginState.checked ? loginState : loginPromise || (loginPromise = syncLoginItem('panel'))));
 ipcMain.handle('timer:get', () => timerState());
+ipcMain.handle('work:get', () => workPublic());
+ipcMain.handle('work:day', (_e, partial) => setDay(partial));
+ipcMain.handle('work:leave', () => leaveWork());
+ipcMain.handle('work:unleave', () => undoLeave());
+ipcMain.on('work:open', openWork);
+ipcMain.on('fireworks:test', () => toTree('fireworks', { until: Date.now() + 9000 }));
 ipcMain.on('timer:toggle', timerToggle);
 ipcMain.on('timer:reset', timerReset);
 ipcMain.on('timer:skip', timerSkip);
@@ -1004,8 +1285,16 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', showTree);
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     loadData();
+    try {
+      W = await import(require('url').pathToFileURL(path.join(__dirname, 'renderer', 'work-schedule.mjs')).href);
+      day = W.sanitizeDay(rawDay, W.dateKey(Date.now()));
+      rolloverDay(Date.now());
+    } catch (e) {
+      W = null;
+      log('work schedule load error', String(e && e.stack ? e.stack : e));
+    }
     timer.phase = 'focus';
     timer.remainingMs = durMs('focus');
     timer.running = settings.autoStart;

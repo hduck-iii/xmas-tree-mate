@@ -3,6 +3,9 @@ import { createSeason } from './seasons/index.js';
 import { chime } from './sound.js';
 import { createMockApi } from './mock-api.js';
 import { initPanel } from './panel.js';
+import { initWorkPanel } from './work-panel.js';
+import { createFireworks } from './fireworks.js';
+import { createRain } from './rain.js';
 
 const api = window.treeApi || createMockApi();
 document.documentElement.dataset.platform = api.platform === 'darwin' ? 'mac' : 'win';
@@ -66,6 +69,7 @@ scene.add(front);
 
 // ---------------- 계절 (나무 바꾸기) ----------------
 let season = null;
+const baseLight = { hemi: 1.15, key: 1.8 };
 let hitTargets = [];
 const FRAME = { top: 10.5, bottom: -1.7, halfW: 3.55, topFrac: 0.85, botFrac: 0.1 };
 const UI_TOP = 66; // main.js와 같은 값
@@ -83,6 +87,8 @@ function setSeason(name) {
   hemi.color.setHex(Lg.sky);
   hemi.groundColor.setHex(Lg.ground);
   hemi.intensity = Lg.hemi;
+  baseLight.hemi = Lg.hemi;
+  baseLight.key = Lg.keyI;
   key.color.setHex(Lg.key);
   key.intensity = Lg.keyI;
   rim.intensity = Lg.rimI;
@@ -143,6 +149,11 @@ const snow = (() => {
 })();
 scene.add(snow.points);
 
+// ---------------- 비 (야근하는 날) / 불꽃놀이 (퇴근 1분 전) ----------------
+const rain = createRain(THREE);
+scene.add(rain.points);
+const fw = createFireworks(document.getElementById('fw'));
+
 // ---------------- 화면 맞춤 (창 크기가 바뀌면 그 해상도로 다시 렌더) ----------------
 const DEFAULT_ELEV = 0.09;
 const view = { rotY: 0.6, elev: DEFAULT_ELEV, elevTarget: null, vel: 0, dist: 30, targetY: 5 };
@@ -171,6 +182,9 @@ function layout() {
   if (season) season.resize(pxPerUnit, dpr);
   snow.mat.uniforms.uScale.value = pxPerUnit;
   snow.mat.uniforms.uMinPx.value = 2.5 * dpr;
+  rain.mat.uniforms.uScale.value = pxPerUnit;
+  rain.mat.uniforms.uMinPx.value = 7 * dpr;
+  fw.resize(w, h, dpr);
   document.documentElement.style.setProperty('--ui', '1'); // 말풍선·버튼은 늘 같은 크기
 }
 
@@ -201,6 +215,7 @@ function applyLayoutInfo(L) {
 api.onLayout && api.onLayout(applyLayoutInfo);
 api.getLayout && api.getLayout().then(applyLayoutInfo);
 initPanel(api);
+initWorkPanel(api);
 
 // ---------------- 마우스: 트리 위에서만 클릭을 받고 나머지는 바탕화면으로 통과 ----------------
 const raycaster = new THREE.Raycaster();
@@ -344,6 +359,9 @@ btnMove.addEventListener('pointerup', endDrag);
 btnMove.addEventListener('lostpointercapture', endDrag);
 $('btnSparkle').addEventListener('click', () => api.testSparkle());
 $('btnSettings').addEventListener('click', () => api.openSettings());
+$('btnToday').addEventListener('click', () => api.openWork && api.openWork());
+const leaveBtn = $('leaveBtn');
+leaveBtn.addEventListener('click', () => api.leaveWork && api.leaveWork());
 $('btnHide').addEventListener('click', () => api.hide());
 pill.addEventListener('click', () => api.timerToggle());
 bubble.addEventListener('click', () => api.bubbleRandom && api.bubbleRandom());
@@ -376,27 +394,65 @@ let timerState = null;
 api.getTimer().then((s) => (timerState = s));
 api.onTimer((s) => (timerState = s));
 
-function fmt(ms) {
-  const t = Math.max(0, Math.ceil(ms / 1000));
-  const m = Math.floor(t / 60);
+const pad2 = (n) => String(n).padStart(2, '0');
+function fmt(ms, up) {
+  const t = Math.max(0, up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
   const s = t % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
+  return h ? `${h}:${pad2(m)}:${pad2(s)}` : `${m}:${pad2(s)}`;
+}
+
+const WORK_LABEL = { focus: '집중', break: '휴식', lunch: '점심', before: '출근까지', after: '퇴근', done: '퇴근', overtime: '야근' };
+// 남은 시간 칸에 보일 글자 (출퇴근 모드면 시계 기준 단계)
+function pillParts(ts, now = Date.now()) {
+  if (!ts.work) {
+    const rem = ts.running ? ts.endAt - now : ts.remainingMs;
+    return { label: ts.phase === 'break' ? '휴식' : '집중', text: fmt(rem), rest: ts.phase === 'break', paused: !ts.running };
+  }
+  const ph = ts.phase;
+  if (ph === 'overtime') return { label: '야근', text: fmt(now - ts.since, true), ot: true };
+  if (ph === 'off') return { label: ts.reason === 'vacation' ? '휴가' : '쉬는 날', text: '푹 쉬어요', rest: true };
+  if (ts.endAt) return { label: WORK_LABEL[ph] || '집중', text: fmt(ts.endAt - now), rest: ph !== 'focus' };
+  return { label: WORK_LABEL[ph] || '퇴근', text: '수고했어요 🎉', rest: true };
 }
 
 let lastPill = '';
 function updatePill() {
   if (!timerState) return;
-  const rem = timerState.running ? timerState.endAt - Date.now() : timerState.remainingMs;
-  const isBreak = timerState.phase === 'break';
-  const txt = `${isBreak}|${fmt(rem)}|${timerState.running}`;
+  const P = pillParts(timerState);
+  const txt = `${P.label}|${P.text}|${P.rest}|${P.ot}|${P.paused}`;
   if (txt === lastPill) return;
   lastPill = txt;
-  pill.classList.toggle('break', isBreak);
-  pillLabel.textContent = isBreak ? '휴식' : '집중';
-  pillText.textContent = fmt(rem);
-  pill.classList.toggle('paused', !timerState.running);
-  pill.title = timerState.running ? '클릭하면 일시정지 · 우클릭 메뉴' : '클릭하면 다시 시작 · 우클릭 메뉴';
+  pill.classList.toggle('break', !!P.rest);
+  pill.classList.toggle('ot', !!P.ot);
+  pillLabel.textContent = P.label;
+  pillText.textContent = P.text;
+  pill.classList.toggle('paused', !!P.paused);
+  pill.title = timerState.work ? '클릭하면 오늘 일정이 보여요 · 우클릭 메뉴' : timerState.running ? '클릭하면 일시정지 · 우클릭 메뉴' : '클릭하면 다시 시작 · 우클릭 메뉴';
 }
+
+// ---------------- 출퇴근 상태 (비·퇴근 버튼) ----------------
+let work = null;
+function applyWork(w) {
+  work = w;
+  rain.on = !!(w && w.rain);
+  leaveBtn.hidden = !(w && w.mode && w.phase === 'overtime');
+  applyWeather();
+}
+function applyWeather() {
+  if (!settings) return;
+  const want = TEST.season || settings.season || 'winter';
+  // 겨울에 비가 오면 눈은 그침
+  snow.points.visible = !!settings.snow && want === 'winter' && !rain.on;
+}
+api.getWork && api.getWork().then(applyWork);
+api.onWork && api.onWork(applyWork);
+api.onFireworks &&
+  api.onFireworks(({ until }) => {
+    fw.start(until);
+    if (settings && settings.sound) chime(settings.volume / 100);
+  });
 
 // ---------------- 설정 ----------------
 let settings = null;
@@ -416,7 +472,7 @@ function applySettings(s) {
   }
   season.setSettings(s);
   document.documentElement.dataset.season = want;
-  snow.points.visible = !!s.snow && want === 'winter';
+  applyWeather();
   pill.hidden = !s.showTimer;
   if (!tempTimer) renderBubble(baseMsg, false);
   if (first && TEST.show) season.play(0, s.sparkleSec);
@@ -454,9 +510,9 @@ function frame(nowMs) {
   if (TEST.still && (window.__frames || 0) >= 3) return;
   requestAnimationFrame(frame);
   if (!settings) return;
-  const busy = season.active || drag || Math.abs(view.vel) > 0.02;
+  const busy = season.active || drag || Math.abs(view.vel) > 0.02 || fw.active;
   // 가만히 있을 땐 프레임을 낮춰서 노트북 배터리/GPU 아끼기
-  const fps = busy ? 60 : season.lively || settings.autoRotate || snow.points.visible ? 30 : 12;
+  const fps = busy ? 60 : season.lively || settings.autoRotate || snow.points.visible || rain.points.visible ? 30 : 12;
   if (lastFrame && nowMs - lastFrame < 1000 / fps - 2) return;
   const dt = lastFrame ? Math.min(0.05, (nowMs - lastFrame) / 1000) : 0.016;
   lastFrame = nowMs;
@@ -488,6 +544,13 @@ function frame(nowMs) {
   }
   season.update(t, dt);
   if (snow.points.visible) snow.update(t, dt);
+  if (rain.points.visible) {
+    rain.update(dt);
+    // 비 오는 날은 조금 어둑하게
+    hemi.intensity = baseLight.hemi * (1 - 0.22 * rain.k);
+    key.intensity = baseLight.key * (1 - 0.3 * rain.k);
+  }
+  if (fw.active) fw.step(dt);
 
   toolbar.classList.toggle('show', !!drag || performance.now() < hoverUntil);
   updatePill();

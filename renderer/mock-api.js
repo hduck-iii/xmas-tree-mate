@@ -1,4 +1,6 @@
 // 브라우저에서 미리 볼 때 쓰는 대체 API (Electron 안에서는 쓰이지 않음)
+import * as W from './work-schedule.mjs';
+
 export function createMockApi() {
   const DEFAULTS = {
     size: 1, focusMin: 25, breakMin: 5, autoStart: true, sparkleSec: 20, palette: 'warm',
@@ -7,6 +9,7 @@ export function createMockApi() {
     showTimer: true, autoRotate: true, snow: false, alwaysOnTop: true, openAtLogin: false, autoUpdate: true,
     typing: true, typingLevel: 'mid', cheerMin: 10, cheerRemain5: true, cheerStart: true,
     msgStart: '집중 시작! {집중}분 동안 옆에 있을게요 🎄',
+    workMode: true, workStart: '09:00', workEnd: '18:00', lunchStart: '12:00', lunchEnd: '13:00', workDays: [1, 2, 3, 4, 5], endFireworks: true,
     cheers: '잘하고 있어요 ✨\n지금 이 흐름 좋아요 🎄\n물 한 모금 마시고 계속 가요 💧',
   };
   const q = new URLSearchParams(location.search);
@@ -17,12 +20,65 @@ export function createMockApi() {
   if (q.get('rotate')) settings.autoRotate = q.get('rotate') === '1';
   if (q.get('idle')) settings.idleBrightness = Number(q.get('idle'));
   if (q.get('login')) settings.openAtLogin = true;
-  const L = { settings: [], timer: [], sparkle: [], layout: [], typing: [], bubble: [] };
+  const L = { settings: [], timer: [], sparkle: [], layout: [], typing: [], bubble: [], work: [], fireworks: [], workFocus: [] };
+  if (q.get('work') === '0') settings.workMode = false;
+  // ?now=19:30 : 그 시각인 것처럼 (미리보기 전용)
+  if (q.get('now')) {
+    const [h, m] = q.get('now').split(':').map(Number);
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    const off = d.getTime() - Date.now();
+    const real = Date.now.bind(Date);
+    Date.now = () => real() + off;
+  }
+  // ?ot=1 야근(&until=21:00) · ?leave=half-am · ?vac=1 · ?left=1 · ?nolog
+  let day = W.freshDay(W.dateKey(Date.now()));
+  if (q.get('ot')) Object.assign(day, { overtime: true, otUntil: q.get('until') || '21:00' });
+  if (q.get('leave')) {
+    const [lv, wh] = q.get('leave').split('-');
+    Object.assign(day, { leave: lv, leaveWhen: wh || 'am' });
+  }
+  if (q.get('vac')) day.type = 'vacation';
+  const otLog = {};
+  if (!q.has('nolog')) {
+    const n = new Date(Date.now());
+    [[-1, 95], [-2, 40], [-6, 130], [-9, 75], [-20, 180], [-45, 60], [-70, 150]].forEach(
+      ([dd, v]) => (otLog[W.dateKey(new Date(n.getFullYear(), n.getMonth(), n.getDate() + dd))] = v)
+    );
+  }
+  if (q.get('left')) {
+    const sc = W.daySchedule(settings, day, day.date);
+    day.leftAt = W.at(day.date, sc.end) + 83 * 60000;
+    if (day.overtime) otLog[day.date] = 83;
+  }
+  const workPublic = () => {
+    const now = Date.now();
+    const w = W.workState(settings, day, now);
+    const sc = w.sched;
+    return {
+      mode: settings.workMode, ready: true, date: day.date, dow: sc.dow, phase: w.phase, endsAt: w.endsAt, since: w.since,
+      sched: { off: sc.off, reason: sc.reason, start: sc.off ? null : W.min2hm(sc.start), end: sc.off ? null : W.min2hm(sc.end), lunch: sc.lunch ? sc.lunch.map(W.min2hm) : null, leave: W.leaveLabel(day) },
+      base: { start: settings.workStart, end: settings.workEnd, lunch: [settings.lunchStart, settings.lunchEnd] },
+      day: { ...day },
+      otMin: Math.round(w.phase === 'overtime' ? (now - w.since) / 60000 : day.leftAt && day.overtime ? otLog[day.date] || 0 : 0),
+      rain: settings.workMode && day.overtime && !day.leftAt,
+      stats: W.otStats(otLog, now),
+    };
+  };
+  const workTimer = () => {
+    const w = W.workState(settings, day, Date.now());
+    return { work: true, phase: w.phase, running: true, endAt: w.endsAt, since: w.since, reason: w.sched.reason, remainingMs: 0, focusMin: settings.focusMin, breakMin: settings.breakMin };
+  };
+  const pushWork = () => {
+    emit('work', workPublic());
+    emit('timer', state());
+  };
+  if (q.get('fw')) setTimeout(() => emit('fireworks', { until: Date.now() + Number(q.get('fw')) * 1000 }), 600);
   // 브라우저 미리보기: 이 페이지에서 키를 누르면 타자 효과
   window.addEventListener('keydown', (e) => emit('typing', { n: 1, enter: e.key === 'Enter' }));
   const layoutState = { panel: q.has('panel'), side: q.get('side') || 'left', panelW: 384, treeW: 300, treeH: 500, offX: q.get('side') === 'right' ? 0 : 384, offY: 160 };
   const timer = { phase: 'focus', running: true, endAt: Date.now() + 25 * 60000, remainingMs: 25 * 60000 };
-  const state = () => ({ ...timer, remainingMs: timer.running ? timer.endAt - Date.now() : timer.remainingMs, focusMin: settings.focusMin, breakMin: settings.breakMin });
+  const state = () => (settings.workMode ? workTimer() : { ...timer, remainingMs: timer.running ? timer.endAt - Date.now() : timer.remainingMs, focusMin: settings.focusMin, breakMin: settings.breakMin });
   const emit = (k, d) => L[k].forEach((f) => f(d));
   return {
     platform: q.get('platform') === 'mac' ? 'darwin' : 'win32',
@@ -57,7 +113,40 @@ export function createMockApi() {
     onTypingState: () => {},
     requestTypingPermission: () => {},
     getSettings: async () => settings,
-    setSettings: async (p) => { settings = { ...settings, ...p }; emit('settings', settings); return settings; },
+    setSettings: async (p) => { settings = { ...settings, ...p }; emit('settings', settings); pushWork(); return settings; },
+    getWork: async () => workPublic(),
+    onWork: (cb) => L.work.push(cb),
+    setDay: async (p) => {
+      const prev = day.overtime;
+      if (p.type === 'vacation') Object.assign(p, { leave: 'none', start: null, end: null, overtime: false, otUntil: null });
+      day = W.sanitizeDay({ ...day, ...p, date: day.date }, day.date);
+      if (day.overtime && !prev && !day.otUntil) day.otUntil = W.min2hm(W.daySchedule(settings, day, day.date).end + 180);
+      if (day.overtime && !prev) emit('bubble', { message: `오늘은 야근이에요 (${day.otUntil}까지 예정)… 비가 오네요 ☔`, persist: true });
+      pushWork();
+      return workPublic();
+    },
+    leaveWork: async () => {
+      const w = W.workState(settings, day, Date.now());
+      day.leftAt = Date.now();
+      if (day.overtime && w.E) {
+        const m = Math.max(0, Math.round((day.leftAt - w.E) / 60000));
+        if (m) otLog[day.date] = m;
+        emit('bubble', { message: `야근 ${W.fmtDur(m)}, 정말 수고했어요 🌙`, persist: true });
+      }
+      emit('fireworks', { until: Date.now() + 6000 });
+      pushWork();
+      return workPublic();
+    },
+    unleaveWork: async () => {
+      if (day.overtime) delete otLog[day.date];
+      day.leftAt = null;
+      pushWork();
+      return workPublic();
+    },
+    openWork: () => { layoutState.panel = true; emit('layout', { ...layoutState }); setTimeout(() => L.workFocus.forEach((f) => f()), 300); },
+    onWorkFocus: (cb) => L.workFocus.push(cb),
+    onFireworks: (cb) => L.fireworks.push(cb),
+    testFireworks: () => emit('fireworks', { until: Date.now() + 9000 }),
     resetDefaults: async () => { settings = { ...DEFAULTS }; emit('settings', settings); return settings; },
     onSettings: (cb) => L.settings.push(cb),
     getTimer: async () => state(),

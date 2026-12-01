@@ -56,6 +56,24 @@ export function initPanel(api) {
     });
   });
 
+  // 시간 (출근·퇴근·점심)
+  document.querySelectorAll('#panel input[type=time][data-key]').forEach((el) => {
+    el.addEventListener('change', () => el.value && set({ [el.dataset.key]: el.value }));
+  });
+
+  // 일하는 요일
+  document.querySelectorAll('#panel .days').forEach((el) => {
+    const key = el.dataset.key;
+    el.querySelectorAll('button').forEach((b) =>
+      b.addEventListener('click', () => {
+        const d = Number(b.dataset.d);
+        const cur = new Set(S[key] || []);
+        cur.has(d) ? cur.delete(d) : cur.add(d);
+        set({ [key]: [...cur] });
+      })
+    );
+  });
+
   // 계절 라디오
   const SEASON_HINT = {
     spring: '벚꽃나무 · 시간이 되면 꽃잎이 바람 타고 흩날려요',
@@ -89,21 +107,34 @@ export function initPanel(api) {
       if (out) out.textContent = (fmtOut[el.dataset.key] || String)(s[el.dataset.key]);
     });
     document.querySelectorAll('#panel input[type=checkbox]').forEach((el) => (el.checked = !!s[el.dataset.key]));
-    document.querySelectorAll('#panel input[type=text], #panel textarea').forEach((el) => {
+    document.querySelectorAll('#panel input[type=text], #panel textarea, #panel input[type=time][data-key]').forEach((el) => {
       if (document.activeElement !== el) el.value = s[el.dataset.key];
     });
+    document.querySelectorAll('#panel .days').forEach((el) => {
+      const on = new Set(s[el.dataset.key] || []);
+      el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', on.has(Number(b.dataset.d))));
+    });
+    document.documentElement.dataset.work = s.workMode ? 'on' : 'off';
   }
 
   // 지금 타이머
   let T = null;
   const nowLabel = document.getElementById('nowLabel');
   const nowTime = document.getElementById('nowTime');
-  const fmt = (ms) => {
-    const t = Math.max(0, Math.ceil(ms / 1000));
-    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const p2 = (n) => String(n).padStart(2, '0');
+  const fmt = (ms, up) => {
+    const t = Math.max(0, up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
+    const h = Math.floor(t / 3600);
+    return h ? `${h}:${p2(Math.floor((t % 3600) / 60))}:${p2(t % 60)}` : `${Math.floor(t / 60)}:${p2(t % 60)}`;
   };
+  const NOW_LABEL = { focus: '집중 중', break: '휴식 중', lunch: '점심시간', before: '출근까지', after: '퇴근했어요', done: '퇴근했어요', overtime: '야근 중', off: '오늘은 쉬는 날' };
   setInterval(() => {
     if (!T) return;
+    if (T.work) {
+      nowLabel.textContent = T.phase === 'off' && T.reason === 'vacation' ? '오늘은 휴가' : NOW_LABEL[T.phase] || '';
+      nowTime.textContent = T.phase === 'overtime' ? fmt(Date.now() - T.since, true) : T.endAt ? fmt(T.endAt - Date.now()) : '';
+      return;
+    }
     const rem = T.running ? T.endAt - Date.now() : T.remainingMs;
     nowLabel.textContent = (T.phase === 'break' ? '휴식' : '집중') + (T.running ? ' 중' : ' · 일시정지');
     nowTime.textContent = fmt(rem);
@@ -113,6 +144,8 @@ export function initPanel(api) {
   document.getElementById('tReset').addEventListener('click', () => api.timerReset());
   document.getElementById('tSkip').addEventListener('click', () => api.timerSkip());
   document.getElementById('preview').addEventListener('click', () => api.testSparkle());
+  const pf = document.getElementById('previewFw');
+  if (pf) pf.addEventListener('click', () => api.testFireworks && api.testFireworks());
   const pc = document.getElementById('previewCheer');
   if (pc) pc.addEventListener('click', () => api.testCheer && api.testCheer());
   document.getElementById('reset').addEventListener('click', () => api.resetDefaults());
