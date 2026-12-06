@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="ko" class="settings-win">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;"
+    />
+    <title>트리 설정</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./panel.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <linearGradient id="gStar" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fff4c2" /><stop offset="0.55" stop-color="#f2c24b" /><stop offset="1" stop-color="#c8891c" />
+        </linearGradient>
+        <linearGradient id="sStar" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffffff" /><stop offset="0.6" stop-color="#d9e2ec" /><stop offset="1" stop-color="#9fb0c2" />
+        </linearGradient>
+        <radialGradient id="gPink" cx="0.5" cy="0.5" r="0.6">
+          <stop offset="0" stop-color="#e86a93" /><stop offset="0.35" stop-color="#ffe3ec" /><stop offset="1" stop-color="#f7a9c4" />
+        </radialGradient>
+        <linearGradient id="gGreen" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#c9e58a" /><stop offset="0.6" stop-color="#7cb342" /><stop offset="1" stop-color="#4f8a2c" />
+        </linearGradient>
+        <linearGradient id="gGold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#ffe680" /><stop offset="0.6" stop-color="#f5c21b" /><stop offset="1" stop-color="#d39a0c" />
+        </linearGradient>
+        <symbol id="ic-winter" viewBox="0 0 24 24"><path d="M12 2.2l2.95 6.2 6.8.85-5 4.7 1.3 6.75L12 17.4l-6.05 3.3 1.3-6.75-5-4.7 6.8-.85z" /></symbol>
+        <symbol id="ic-spring" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12.00 10.80C7.40 8.80 7.20 2.60 10.70 1.40L12.00 2.60L13.30 1.40C16.80 2.60 16.60 8.80 12.00 10.80ZM13.14 11.63C13.62 6.64 19.46 4.53 21.68 7.49L20.94 9.10L22.48 9.96C22.42 13.66 16.46 15.39 13.14 11.63ZM12.71 12.97C17.60 11.89 21.41 16.78 19.28 19.81L17.53 19.60L17.18 21.34C13.64 22.43 10.16 17.29 12.71 12.97ZM11.29 12.97C13.84 17.29 10.36 22.43 6.82 21.34L6.47 19.60L4.72 19.81C2.59 16.78 6.40 11.89 11.29 12.97ZM10.86 11.63C7.54 15.39 1.58 13.66 1.52 9.96L3.06 9.10L2.32 7.49C4.54 4.53 10.38 6.64 10.86 11.63ZM12 9.6a2.4 2.4 0 1 0 0.01 0Z" /></symbol>
+        <symbol id="ic-summer" viewBox="0 0 24 24"><path d="M9.6 1.5c3.6 3.2 4.2 9.6 1.2 15.4-.6 1.2-1.4 2.3-2.2 3.2.5-2.5.4-5.1-.3-7.5C7.3 9 7.6 4.6 9.6 1.5zM15.2 4.5c2.8 2.8 3 8.2.6 12.8-.6 1.1-1.3 2-2.1 2.8.4-2.2.3-4.4-.3-6.4-.9-3.2-.6-6.8 1.8-9.2z" /></symbol>
+        <symbol id="ic-autumn" viewBox="0 0 24 24"><path d="M11.3 13.6h1.4v8.6h-1.4zM12 14.6L3.2 7.2C4.6 3.9 8 2.4 11 3.1l1 3.4 1-3.4c3-.7 6.4.8 7.8 4.1z" /></symbol>
+      </defs>
+    </svg>
+    <aside id="panel" class="ui">
+      <div class="p-head">
+        <svg class="star season-ic" viewBox="0 0 24 24"><use class="season-use" href="#ic-winter" /></svg>
+        <h1>트리 설정</h1>
+        <button id="panelClose" type="button" title="닫기 (Esc)">
+          <svg viewBox="0 0 24 24"><path d="M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>
+        </button>
+      </div>
+      <div class="p-body">
+        <section class="season-sec">
+          <h2>계절</h2>
+          <div class="season-radios" role="radiogroup" aria-label="계절">
+            <label><input type="radio" name="season" value="spring" /><span><svg viewBox="0 0 24 24" class="ic-spring"><use href="#ic-spring" /></svg>봄</span></label>
+            <label><input type="radio" name="season" value="summer" /><span><svg viewBox="0 0 24 24" class="ic-summer"><use href="#ic-summer" /></svg>여름</span></label>
+            <label><input type="radio" name="season" value="autumn" /><span><svg viewBox="0 0 24 24" class="ic-autumn"><use href="#ic-autumn" /></svg>가을</span></label>
+            <label><input type="radio" name="season" value="winter" /><span><svg viewBox="0 0 24 24" class="ic-winter"><use href="#ic-winter" /></svg>겨울</span></label>
+          </div>
+          <p class="hint" id="seasonHint"></p>
+        </section>
+
+        <section id="todaySec" class="work-only today-sec">
+          <h2>오늘 일정 <small id="todayDate"></small></h2>
+          <div class="today-card">
+            <div class="today-hours"><b id="todayHours">09:00 – 18:00</b><span id="todayTag" class="tag" hidden></span></div>
+            <div id="todaySub" class="today-sub"></div>
+          </div>
+          <div class="row">
+            <label>오늘은</label>
+            <div class="seg" id="dayType">
+              <button type="button" data-v="normal">평소</button><button type="button" data-v="weekend">주말근무</button><button type="button" data-v="outside">외근</button><button type="button" data-v="vacation">휴가</button>
+            </div>
+          </div>
+          <div id="dayMore">
+            <div class="row">
+              <label>반차</label>
+              <div class="seg" id="dayLeave">
+                <button type="button" data-v="none">없음</button><button type="button" data-v="half">반차</button><button type="button" data-v="quarter">반반차</button>
+              </div>
+            </div>
+            <div class="row sub" id="leaveWhenRow">
+              <label>언제</label>
+              <div class="seg" id="dayLeaveWhen"><button type="button" data-v="am">오전</button><button type="button" data-v="pm">오후</button></div>
+            </div>
+            <div class="row">
+              <label>오늘만 시간</label>
+              <span class="times"><input type="time" id="dayStart" aria-label="오늘 출근 시간" /><i>~</i><input type="time" id="dayEnd" aria-label="오늘 퇴근 시간" /></span>
+            </div>
+            <button id="dayTimesReset" class="link-btn" type="button" hidden>↩ 평소 시간으로 되돌리기</button>
+            <p class="hint" id="dayHint">여기서 바꾼 건 <b>오늘 하루만</b> 쓰여요. 내일은 다시 평소 시간으로 돌아가요.</p>
+          </div>
+          <div id="otBox" class="ot-box">
+            <button id="btnOvertime" class="primary rainy" type="button">☔ 오늘은 야근</button>
+            <div id="otOn" hidden>
+              <div class="row">
+                <label>예상 퇴근</label>
+                <input type="time" id="otUntil" aria-label="야근 끝나는 예상 시간" />
+              </div>
+              <p id="otMsg" class="ot-msg"></p>
+              <div class="btn-row">
+                <button id="btnLeave" class="primary" type="button">🏃 퇴근하기</button>
+                <button id="btnOtCancel" class="ghost" type="button">야근 취소</button>
+              </div>
+            </div>
+            <div id="leftBox" hidden>
+              <p id="leftMsg" class="ot-msg"></p>
+              <button id="btnUnleave" class="ghost" type="button">↩ 퇴근 취소</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="otSec" class="work-only">
+          <h2>야근 기록</h2>
+          <div class="ot-stats">
+            <div class="tile"><span>이번 주</span><b id="otWeek">0분</b><small id="otWeekDays"></small></div>
+            <div class="tile"><span>이번 달</span><b id="otMonth">0분</b><small id="otMonthDays"></small></div>
+            <div class="tile"><span>올해</span><b id="otYear">0분</b><small id="otYearDays"></small></div>
+          </div>
+          <details class="ot-more">
+            <summary>날짜별 · 월별 보기</summary>
+            <h3>최근 야근</h3>
+            <ul id="otRecent" class="ot-list"></ul>
+            <h3>올해 월별</h3>
+            <ul id="otMonths" class="ot-list"></ul>
+          </details>
+          <p class="hint">야근하는 날은 퇴근 시간이 정해져 있지 않아요. <b>퇴근 버튼</b>을 누른 시각에서 그날 퇴근 시간을 뺀 만큼 기록돼요. 버튼을 못 누르고 컴퓨터를 끄면 마지막으로 켜져 있던 시각으로 기록돼요.</p>
+        </section>
+
+        <section>
+          <h2>출퇴근 시간</h2>
+          <label class="toggle"><input type="checkbox" data-key="workMode" /><span>출퇴근 시간에 맞춰 집중·휴식 돌리기</span></label>
+          <div class="work-only">
+            <div class="row">
+              <label>출근 · 퇴근</label>
+              <span class="times"><input type="time" data-key="workStart" aria-label="출근 시간" /><i>~</i><input type="time" data-key="workEnd" aria-label="퇴근 시간" /></span>
+            </div>
+            <div class="row">
+              <label>점심시간</label>
+              <span class="times"><input type="time" data-key="lunchStart" aria-label="점심 시작" /><i>~</i><input type="time" data-key="lunchEnd" aria-label="점심 끝" /></span>
+            </div>
+            <div class="row">
+              <label>일하는 요일</label>
+              <div class="days" data-key="workDays">
+                <button type="button" data-d="1">월</button><button type="button" data-d="2">화</button><button type="button" data-d="3">수</button><button type="button" data-d="4">목</button><button type="button" data-d="5">금</button><button type="button" data-d="6">토</button><button type="button" data-d="0">일</button>
+              </div>
+            </div>
+            <p class="hint">출근 시각부터 아래 집중·휴식 시간이 차례로 돌아가고, 점심시간엔 쉬었다가 점심이 끝나는 시각부터 다시 돌아요. 반차·휴가·외근처럼 하루만 바뀌는 날은 위 <b>오늘 일정</b>에서 바꾸세요.</p>
+            <label class="toggle"><input type="checkbox" data-key="endFireworks" /><span>퇴근 1분 전에 불꽃놀이</span></label>
+            <button id="previewFw" class="primary soft" type="button">🎆 불꽃놀이 미리보기</button>
+          </div>
+        </section>
+
+        <section>
+          <h2>뽀모도로 타이머</h2>
+          <div class="now">
+            <div class="now-time"><span id="nowLabel">집중</span> <b id="nowTime">25:00</b></div>
+            <div class="now-btns manual-only">
+              <button id="tToggle" title="일시정지 / 시작">⏯</button>
+              <button id="tReset" title="처음부터 다시">⟲</button>
+              <button id="tSkip" title="다음 단계로 건너뛰기">⏭</button>
+            </div>
+          </div>
+          <div class="row">
+            <label>집중 시간</label>
+            <div class="stepper" data-key="focusMin" data-min="5" data-max="180" data-step="5">
+              <button type="button" data-d="-1">−</button><output></output><button type="button" data-d="1">+</button>
+            </div>
+          </div>
+          <div class="row">
+            <label>휴식 시간</label>
+            <div class="stepper" data-key="breakMin" data-min="0" data-max="60" data-step="5" data-zero="없음">
+              <button type="button" data-d="-1">−</button><output></output><button type="button" data-d="1">+</button>
+            </div>
+          </div>
+          <p class="hint">시간이 될 때마다 계절 효과가 나와요. 휴식을 ‘없음’으로 두면 집중 시간마다 반복해요.<span class="manual-only"> 시간을 바꾸면 지금 단계가 새로 시작돼요.</span><span class="work-only"> 출근 시각을 기준으로 시계에 맞춰 돌아가요.</span></p>
+          <label class="toggle manual-only"><input type="checkbox" data-key="autoStart" /><span>앱을 켜면 타이머 바로 시작</span></label>
+        </section>
+
+        <section>
+          <h2>시간이 되면</h2>
+          <div class="row">
+            <label>효과 시간</label>
+            <div class="seg" data-key="sparkleSec" data-num="1">
+              <button type="button" data-v="10">10초</button><button type="button" data-v="20">20초</button><button type="button" data-v="30">30초</button>
+            </div>
+          </div>
+          <div class="row only-winter">
+            <label>전구 색</label>
+            <div class="seg" data-key="palette">
+              <button type="button" data-v="warm">웜화이트</button><button type="button" data-v="gold">골드</button><button type="button" data-v="multi">알록달록</button>
+            </div>
+          </div>
+          <div class="row only-winter">
+            <label>평소 전구 밝기</label>
+            <output data-out="idleBrightness"></output>
+          </div>
+          <input class="only-winter" type="range" data-key="idleBrightness" min="0" max="100" step="5" />
+          <p class="hint only-winter">0%로 두면 평소엔 꺼져 있다가 시간이 되면 켜져요.</p>
+          <label class="toggle"><input type="checkbox" data-key="sound" /><span>알림 종소리</span></label>
+          <div class="row sub">
+            <label>소리 크기</label>
+            <output data-out="volume"></output>
+          </div>
+          <input type="range" data-key="volume" min="0" max="100" step="5" />
+          <label class="toggle"><input type="checkbox" data-key="bubble" /><span>말풍선 보이기</span></label>
+        <label class="toggle"><input type="checkbox" data-key="typing" /><span>타자 칠 때 효과</span></label>
+        <div class="row sub">
+          <label>세기</label>
+          <div class="seg" data-key="typingLevel">
+            <button type="button" data-v="low">약하게</button><button type="button" data-v="mid">보통</button><button type="button" data-v="high">세게</button>
+          </div>
+        </div>
+        <div id="typingNotice" class="notice" hidden>
+          <p id="typingNoticeText"></p>
+          <button id="btnTypingPerm" type="button">권한 허용하기</button>
+        </div>
+        <p class="hint">다른 프로그램에서 칠 때도 반응해요. 겨울엔 전구가 톡톡, 봄엔 꽃잎이 날리고, 여름엔 가지가 살랑, 가을엔 은행잎이 떨어져요. 엔터를 치면 더 크게 반응해요. 어떤 키를 눌렀는지는 저장하지 않아요.</p>
+          <label class="toggle"><input type="checkbox" data-key="notify" /><span><span class="only-win">윈도우 알림도 보내기</span><span class="only-mac">알림 센터로도 보내기</span></span></label>
+          <button id="preview" class="primary" type="button">✨ 지금 효과 보기</button>
+        </section>
+
+        <section>
+          <h2>말풍선</h2>
+          <p class="hint">말풍선은 늘 떠 있고, 정한 간격마다·5분 남았을 때·집중이나 휴식이 끝날 때 문구가 바뀌어요. <b>트리를 클릭</b>하면 응원 문구 중 하나로 바뀌어요.</p>
+          <div class="row">
+            <label>문구 바꾸는 간격</label>
+            <div class="seg" data-key="cheerMin" data-num="1">
+              <button type="button" data-v="0">끄기</button><button type="button" data-v="5">5분</button><button type="button" data-v="10">10분</button><button type="button" data-v="15">15분</button><button type="button" data-v="30">30분</button>
+            </div>
+          </div>
+          <label class="toggle"><input type="checkbox" data-key="cheerRemain5" /><span>5분 남으면 “5분 남았어요”로 바꾸기</span></label>
+          <label class="field"><span>응원 문구 (한 줄에 하나씩, 이 중에서 골라서 띄워요)</span><textarea data-key="cheers" rows="6" maxlength="2000"></textarea></label>
+          <button id="previewCheer" class="primary soft" type="button">💬 다른 문구로 바꾸기</button>
+        </section>
+
+        <section>
+          <h2>말풍선 문구</h2>
+          <label class="field"><span>집중이 끝났을 때</span><input type="text" data-key="msgFocus" maxlength="80" /></label>
+          <label class="field"><span>휴식이 끝났을 때</span><input type="text" data-key="msgBreak" maxlength="80" /></label>
+          <p class="hint">{집중}, {휴식}은 분 숫자로 바뀌어요.</p>
+        </section>
+
+        <section>
+          <h2>크기와 화면</h2>
+          <div class="row">
+            <label>트리 크기</label>
+            <output data-out="size"></output>
+          </div>
+          <input type="range" data-key="size" min="0.5" max="3" step="0.1" />
+          <p class="hint">트리 위에서 <span class="only-win">Ctrl + 마우스 휠</span><span class="only-mac">트랙패드 핀치(또는 Ctrl + 스크롤)</span>로도 바꿀 수 있어요. 크게 키워도 화면 해상도에 맞춰 다시 그려서 깨지지 않아요.</p>
+          <label class="toggle"><input type="checkbox" data-key="showTimer" /><span>남은 시간 표시</span></label>
+          <label class="toggle"><input type="checkbox" data-key="autoRotate" /><span>천천히 자동 회전</span></label>
+          <label class="toggle only-winter"><input type="checkbox" data-key="snow" /><span>눈 내리기</span></label>
+          <label class="toggle"><input type="checkbox" data-key="alwaysOnTop" /><span>항상 위에 표시</span></label>
+          <label class="toggle"><input type="checkbox" data-key="openAtLogin" /><span><span class="only-win">윈도우를 켜면 자동 실행</span><span class="only-mac">맥에 로그인하면 자동 실행</span></span></label>
+          <p id="loginHint" class="hint login-hint" hidden></p>
+        </section>
+
+        <section id="updateSec" class="update-sec">
+          <h2>업데이트</h2>
+          <div class="upd-row">
+            <span class="upd-cur">지금 버전 <b id="updCurrent">-</b></span>
+            <button id="btnUpdCheck" class="upd-check" type="button">업데이트 확인</button>
+          </div>
+          <p id="updMsg" class="upd-msg"></p>
+          <div id="updBar" class="upd-bar" hidden><i></i></div>
+          <button id="btnUpdInstall" class="primary" type="button" hidden>🎁 지금 업데이트</button>
+          <button id="btnUpdPage" class="upd-link" type="button" hidden>GitHub에서 바뀐 내용 보기</button>
+          <label class="toggle"><input type="checkbox" data-key="autoUpdate" /><span>새 버전이 나오면 말풍선으로 알려 주기</span></label>
+        </section>
+
+        <section class="help">
+          <h2>사용법</h2>
+          <ul>
+            <li>트리를 <b>끌면</b> 360도로 돌아가요. 위아래로 끌면 내려다보는 각도가 바뀌어요.</li>
+            <li><b>선물상자</b>를 끌거나 위쪽 이동 버튼을 끌면 트리를 옮길 수 있어요.</li>
+            <li>트리를 <b>더블클릭</b>하면 각도가 처음으로 돌아가요.</li>
+            <li><b>우클릭</b>하면 빠른 메뉴. <span class="only-win">작업 표시줄 트레이 아이콘</span><span class="only-mac">메뉴 막대의 트리 아이콘</span>으로 숨기기/보이기.</li>
+          </ul>
+        </section>
+      </div>
+
+      <div class="p-foot">
+        <button id="reset" type="button">기본값으로 되돌리기</button>
+      </div>
+
+    </aside>
+
+    <script type="module" src="./settings.js"></script>
+  </body>
+</html>

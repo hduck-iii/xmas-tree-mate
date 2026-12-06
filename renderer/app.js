@@ -2,8 +2,6 @@ import * as THREE from './vendor/three.module.js';
 import { createSeason } from './seasons/index.js';
 import { chime } from './sound.js';
 import { createMockApi } from './mock-api.js';
-import { initPanel } from './panel.js';
-import { initWorkPanel } from './work-panel.js';
 import { createFireworks } from './fireworks.js';
 import { createRain } from './rain.js';
 
@@ -197,25 +195,14 @@ function placeCamera() {
 window.addEventListener('resize', layout);
 new ResizeObserver(layout).observe(stage);
 
-// 설정 패널이 열리면 창이 넓어지고, 트리는 원래 자리(stage)에 그대로 남는다
-const panelEl = document.getElementById('panel');
+// 설정은 따로 떠 있는 창(settings.html)이라 트리 창은 늘 트리 크기 그대로
 function applyLayoutInfo(L) {
   if (!L) return;
-  if (L.panel) {
-    Object.assign(stage.style, { left: L.offX + 'px', top: L.offY + 'px', width: L.treeW + 'px', height: L.treeH + 'px' });
-    panelEl.style.setProperty('--panel-w', L.panelW + 'px');
-    panelEl.className = 'ui ' + (L.side === 'right' ? 'right' : 'left');
-    panelEl.hidden = false;
-  } else {
-    Object.assign(stage.style, { left: '0px', top: '0px', width: '100%', height: '100%' });
-    panelEl.hidden = true;
-  }
+  Object.assign(stage.style, { left: (L.offX || 0) + 'px', top: (L.offY || 0) + 'px', width: L.treeW ? L.treeW + 'px' : '100%', height: L.treeH ? L.treeH + 'px' : '100%' });
   layout();
 }
 api.onLayout && api.onLayout(applyLayoutInfo);
 api.getLayout && api.getLayout().then(applyLayoutInfo);
-initPanel(api);
-initWorkPanel(api);
 
 // ---------------- 마우스: 트리 위에서만 클릭을 받고 나머지는 바탕화면으로 통과 ----------------
 const raycaster = new THREE.Raycaster();
@@ -457,6 +444,8 @@ api.onFireworks &&
 // ---------------- 설정 ----------------
 let settings = null;
 function applySettings(s) {
+  document.documentElement.dataset.work = s.workMode ? 'on' : 'off';
+  document.querySelectorAll('#pillUse').forEach((u) => u.setAttribute('href', '#ic-' + (s.season || 'winter')));
   const first = !settings;
   settings = s;
   const want = TEST.season || s.season || 'winter';

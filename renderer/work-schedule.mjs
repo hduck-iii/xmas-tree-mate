@@ -41,7 +41,7 @@ export function sanitizeDay(d, key) {
   const hm = (v) => (hm2min(v) === null ? null : min2hm(hm2min(v)));
   return {
     date: /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? o.date : key,
-    type: ['normal', 'outside', 'vacation'].includes(o.type) ? o.type : 'normal',
+    type: ['normal', 'outside', 'vacation', 'weekend'].includes(o.type) ? o.type : 'normal',
     leave: ['none', 'half', 'quarter'].includes(o.leave) ? o.leave : 'none',
     leaveWhen: o.leaveWhen === 'pm' ? 'pm' : 'am',
     start: hm(o.start),
@@ -61,10 +61,12 @@ export function daySchedule(s, day, key) {
   const d = day && day.date === key ? day : freshDay(key);
   const dow = new Date(at(key, 0)).getDay();
   const custom = !!(d.start || d.end);
-  const base = { dow, custom, leave: d.leave, leaveWhen: d.leaveWhen, type: d.type };
-  if (d.type === 'vacation') return { ...base, off: true, reason: 'vacation' };
   const workDays = Array.isArray(s.workDays) ? s.workDays : [1, 2, 3, 4, 5];
-  if (!workDays.includes(dow) && !custom && d.type !== 'outside') return { ...base, off: true, reason: 'weekend' };
+  const rest = !workDays.includes(dow); // 원래 쉬는 요일 (주말 등)
+  const base = { dow, custom, rest, leave: d.leave, leaveWhen: d.leaveWhen, type: d.type };
+  if (d.type === 'vacation') return { ...base, off: true, reason: 'vacation' };
+  // 쉬는 요일이라도 '주말근무'·외근이거나 오늘만 시간을 적었으면 일하는 날
+  if (rest && !custom && d.type !== 'outside' && d.type !== 'weekend') return { ...base, off: true, reason: 'weekend' };
 
   let start = hm2min(d.start) ?? hm2min(s.workStart) ?? 540;
   let end = hm2min(d.end) ?? hm2min(s.workEnd) ?? 1080;

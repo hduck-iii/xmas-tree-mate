@@ -73,6 +73,7 @@ const TRAY_ICON = path.join(__dirname, 'assets', IS_MAC ? 'trayTemplate.png' : '
 let settings = { ...DEFAULTS };
 let winState = {};
 let treeWin = null;
+let panelWin = null; // 설정 창 (트리와 따로 움직임)
 let tray = null;
 let dragTimer = null;
 let W = null; // renderer/work-schedule.mjs (출퇴근 일정 계산)
@@ -175,7 +176,7 @@ function timerState() {
 }
 
 function broadcast(channel, data) {
-  for (const w of [treeWin]) {
+  for (const w of [treeWin, panelWin]) {
     if (w && !w.isDestroyed()) w.webContents.send(channel, data);
   }
 }
@@ -337,6 +338,7 @@ function workPublic() {
     since: w.since,
     sched: {
       off: sc.off,
+      rest: sc.rest,
       reason: sc.reason,
       start: sc.off ? null : W.min2hm(sc.start),
       end: sc.off ? null : W.min2hm(sc.end),
@@ -463,6 +465,7 @@ function setDay(partial) {
   const prevOt = day.overtime;
   // 휴가로 바꾸면 반차·시간 변경·야근은 의미 없음
   if (p.type === 'vacation') Object.assign(p, { leave: 'none', start: null, end: null, overtime: false, otUntil: null });
+  const wasWeekend = day.type === 'weekend';
   day = W.sanitizeDay({ ...day, ...p, date: day.date }, day.date);
   if (day.overtime && !prevOt) {
     day.otRemind = false;
@@ -475,6 +478,8 @@ function setDay(partial) {
     setBubble('야근 취소! 제시간에 퇴근해요 🌤');
   }
   if ('otUntil' in p) day.otRemind = false;
+  if (day.type === 'weekend' && !wasWeekend) setBubble('주말에도 출근이라니… 같이 힘내요 💼');
+  else if (wasWeekend && day.type !== 'weekend' && !day.leftAt) setBubble('주말근무 취소! 푹 쉬어요 🛋');
   workChanged();
   return workPublic();
 }
@@ -506,8 +511,7 @@ function undoLeave() {
 }
 
 function openWork() {
-  openSettings();
-  setTimeout(() => broadcast('work:focus'), 350);
+  openSettings('work:focus');
 }
 
 // ---------------- 기록 (문제 생기면 %APPDATA%\Xmas Tree Mate\log.txt 확인) ----------------
@@ -524,11 +528,10 @@ process.on('uncaughtException', (e) => log('main error', String(e && e.stack ? e
 
 // ---------------- 창 크기/위치 ----------------
 // 트리의 '아래 가운데' 화면 좌표(anchor)를 기준으로 창을 배치한다.
-// 설정 패널을 열면 트리 위치는 그대로 두고 창만 옆으로 넓힌다.
+// 설정은 따로 떠 있는 창이라 트리 창은 늘 트리 크기 그대로다.
 const PANEL_W = 384;
 const PANEL_MIN_H = 660;
 let anchor = null; // { cx, by }
-const panel = { open: false, side: 'left' };
 let lastLayout = null;
 
 function displayFor(pt) {
@@ -562,19 +565,8 @@ function computeLayout() {
   anchor.by = clamp(anchor.by, wa.y + h * 0.5, wa.y + wa.height + h * 0.3);
   const tx = Math.round(anchor.cx - w / 2);
   const ty = Math.round(anchor.by - h);
-  let b = { x: tx, y: ty, width: w, height: h };
-  if (panel.open) {
-    const H = Math.min(wa.height, Math.max(h, PANEL_MIN_H));
-    const by = Math.min(anchor.by, wa.y + wa.height);
-    const y = clamp(Math.round(by - H), wa.y, wa.y + wa.height - H);
-    const x = panel.side === 'left' ? tx - PANEL_W : tx;
-    b = { x, y, width: w + PANEL_W, height: H };
-    if (b.x < wa.x) b.x = wa.x;
-    if (b.x + b.width > wa.x + wa.width) b.x = wa.x + wa.width - b.width;
-  }
-  const offX = clamp(tx - b.x, 0, Math.max(0, b.width - w));
-  const offY = clamp(ty - b.y, 0, Math.max(0, b.height - h));
-  return { bounds: b, layout: { panel: panel.open, side: panel.side, panelW: PANEL_W, treeW: w, treeH: h, offX, offY } };
+  const b = { x: tx, y: ty, width: w, height: h };
+  return { bounds: b, layout: { treeW: w, treeH: h, offX: 0, offY: 0 } };
 }
 
 function setBoundsSafe(win, b) {
@@ -704,27 +696,92 @@ function createTreeWindow() {
   });
 }
 
-function openSettings() {
-  if (!treeWin) createTreeWindow();
-  if (panel.open) {
-    treeWin.show();
-    treeWin.focus();
-    return;
-  }
+// 설정 창 첫 위치: 지난번 자리, 없으면 트리 옆(공간이 넓은 쪽)
+function panelBounds() {
   const d = displayFor(anchor);
+  const H = Math.min(d.workArea.height, PANEL_MIN_H);
+  const saved = winState.panel;
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+    const sd = screen.getDisplayNearestPoint({ x: Math.round(saved.x + PANEL_W / 2), y: Math.round(saved.y + 30) });
+    const wa = sd.workArea;
+    const h = Math.min(wa.height, PANEL_MIN_H);
+    return { x: clamp(saved.x, wa.x, wa.x + wa.width - PANEL_W), y: clamp(saved.y, wa.y, wa.y + wa.height - h), width: PANEL_W, height: h };
+  }
+  const wa = d.workArea;
   const { w } = treeDims(settings.size, d);
   const tx = anchor.cx - w / 2;
-  panel.side = tx - d.workArea.x >= PANEL_W ? 'left' : 'right';
-  panel.open = true;
-  applyLayout();
-  treeWin.show();
-  treeWin.focus();
+  const x = tx - wa.x >= PANEL_W ? tx - PANEL_W : tx + w;
+  const y = Math.min(anchor.by, wa.y + wa.height) - H;
+  return { x: Math.round(clamp(x, wa.x, wa.x + wa.width - PANEL_W)), y: Math.round(clamp(y, wa.y, wa.y + wa.height - H)), width: PANEL_W, height: H };
+}
+
+function openSettings(focusChannel) {
+  if (!treeWin) createTreeWindow();
+  const focusTo = typeof focusChannel === 'string' ? focusChannel : null;
+  if (panelWin && !panelWin.isDestroyed()) {
+    panelWin.show();
+    panelWin.focus();
+    if (focusTo) panelWin.webContents.send(focusTo);
+    return;
+  }
+  panelWin = new BrowserWindow({
+    ...panelBounds(),
+    transparent: true,
+    frame: false,
+    resizable: false,
+    hasShadow: false,
+    skipTaskbar: false,
+    alwaysOnTop: settings.alwaysOnTop,
+    fullscreenable: false,
+    maximizable: false,
+    minimizable: false,
+    backgroundColor: '#00000000',
+    show: false,
+    title: '트리 설정',
+    icon: ICON,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  if (IS_MAC && settings.alwaysOnTop) panelWin.setAlwaysOnTop(true, 'floating');
+  panelWin.loadFile(path.join(__dirname, 'renderer', 'settings.html'));
+  panelWin.once('ready-to-show', () => {
+    if (!panelWin) return;
+    panelWin.show();
+    panelWin.focus();
+  });
+  const pwc = panelWin.webContents;
+  pwc.on('did-finish-load', () => focusTo && setTimeout(() => panelWin && pwc.send(focusTo), 250));
+  pwc.on('render-process-gone', (_e, d) => log('panel render-process-gone', d));
+  pwc.on('before-input-event', (_e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12') pwc.toggleDevTools();
+  });
+  // 설정 창을 옮긴 자리를 기억 (다음에 열 때 그 자리)
+  const savePanelPos = () => {
+    if (!panelWin || panelWin.isDestroyed()) return;
+    const b = panelWin.getBounds();
+    winState = { ...winState, panel: { x: b.x, y: b.y } };
+    saveData();
+  };
+  let t = null;
+  panelWin.on('moved', () => {
+    clearTimeout(t);
+    t = setTimeout(savePanelPos, 300);
+  });
+  panelWin.on('close', () => {
+    clearTimeout(t);
+    savePanelPos();
+  });
+  panelWin.on('closed', () => {
+    panelWin = null;
+  });
 }
 
 function closeSettings() {
-  if (!panel.open) return;
-  panel.open = false;
-  applyLayout();
+  if (panelWin && !panelWin.isDestroyed()) panelWin.close();
 }
 
 function showTree() {
@@ -764,7 +821,7 @@ function buildMenu() {
     },
     { label: '자동 회전', type: 'checkbox', checked: settings.autoRotate, click: (i) => updateSettings({ autoRotate: i.checked }) },
     { label: '항상 위에 표시', type: 'checkbox', checked: settings.alwaysOnTop, click: (i) => updateSettings({ alwaysOnTop: i.checked }) },
-    { label: '⚙ 설정…', click: openSettings },
+    { label: '⚙ 설정…', click: () => openSettings() },
     { label: upd.state === 'available' ? `🎁 새 버전 v${upd.version} 설치…` : '업데이트 확인…', click: () => focusUpdate(true) },
     { type: 'separator' },
     { label: treeWin && treeWin.isVisible() ? '트리 숨기기' : '트리 보이기', click: toggleTree },
@@ -782,6 +839,10 @@ function workMenu() {
   }
   const P = workPublic();
   const items = [{ label: '📅 오늘 일정…', click: openWork }];
+  if (P.sched.rest && P.day.type !== 'vacation' && !P.day.leftAt) {
+    if (P.day.type === 'weekend') items.push({ label: '🛋 주말근무 취소', click: () => setDay({ type: 'normal' }) });
+    else items.push({ label: '💼 오늘은 주말근무', click: () => (setDay({ type: 'weekend' }), openWork()) });
+  }
   if (!P.sched.off && !P.day.leftAt) {
     if (P.day.overtime) items.push({ label: '🌤 야근 취소', click: () => setDay({ overtime: false }) });
     else items.push({ label: '☔ 오늘은 야근', click: () => (setDay({ overtime: true }), openWork()) });
@@ -1073,8 +1134,7 @@ function openUpdatePage() {
 
 // 트레이 메뉴 '업데이트 확인…': 설정을 열고 업데이트 칸으로 이동
 function focusUpdate() {
-  openSettings();
-  setTimeout(() => broadcast('update:focus'), 350);
+  openSettings('update:focus');
   if (upd.state !== 'available' && upd.state !== 'downloading' && upd.state !== 'installing') checkUpdate(true);
 }
 
@@ -1084,7 +1144,9 @@ function updateSettings(partial) {
   settings = sanitize({ ...settings, ...partial });
   saveData();
   if (settings.size !== prev.size || settings.season !== prev.season) applySize();
-  if (settings.alwaysOnTop !== prev.alwaysOnTop && treeWin) treeWin.setAlwaysOnTop(settings.alwaysOnTop, IS_MAC ? 'floating' : undefined);
+  if (settings.alwaysOnTop !== prev.alwaysOnTop) {
+    for (const w of [treeWin, panelWin]) if (w && !w.isDestroyed()) w.setAlwaysOnTop(settings.alwaysOnTop, IS_MAC ? 'floating' : undefined);
+  }
   if (settings.openAtLogin !== prev.openAtLogin) syncLoginItem('toggle');
   if (settings.autoUpdate !== prev.autoUpdate) broadcast('update:state', updPublic());
   // 현재 단계의 시간이 바뀌면 그 단계를 새로 시작
@@ -1133,7 +1195,7 @@ ipcMain.on('timer:toggle', timerToggle);
 ipcMain.on('timer:reset', timerReset);
 ipcMain.on('timer:skip', timerSkip);
 ipcMain.on('sparkle:test', () => fireSparkle('test'));
-ipcMain.on('settings:open', () => (panel.open ? closeSettings() : openSettings()));
+ipcMain.on('settings:open', () => (panelWin && panelWin.isVisible() ? closeSettings() : openSettings()));
 ipcMain.on('settings:close', closeSettings);
 ipcMain.handle('layout:get', () => lastLayout);
 ipcMain.handle('typing:get', () => typingState);

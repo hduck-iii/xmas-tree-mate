@@ -813,3 +813,19 @@ html[data-work='on'] .manual-only {
 #panel .row:has(.times) .times {
   margin-left: auto;
 }
+
+/* 설정 창이 트리와 따로 떠 있음: 창 전체가 패널, 머리 부분을 잡고 끌어서 옮김 */
+html.settings-win #panel {
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  right: 8px;
+  width: auto;
+}
+html.settings-win #panel .p-head {
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+html.settings-win #panel .p-head button {
+  -webkit-app-region: no-drag;
+}

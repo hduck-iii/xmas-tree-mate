@@ -57,7 +57,7 @@ export function createMockApi() {
     const sc = w.sched;
     return {
       mode: settings.workMode, ready: true, date: day.date, dow: sc.dow, phase: w.phase, endsAt: w.endsAt, since: w.since,
-      sched: { off: sc.off, reason: sc.reason, start: sc.off ? null : W.min2hm(sc.start), end: sc.off ? null : W.min2hm(sc.end), lunch: sc.lunch ? sc.lunch.map(W.min2hm) : null, leave: W.leaveLabel(day) },
+      sched: { off: sc.off, rest: sc.rest, reason: sc.reason, start: sc.off ? null : W.min2hm(sc.start), end: sc.off ? null : W.min2hm(sc.end), lunch: sc.lunch ? sc.lunch.map(W.min2hm) : null, leave: W.leaveLabel(day) },
       base: { start: settings.workStart, end: settings.workEnd, lunch: [settings.lunchStart, settings.lunchEnd] },
       day: { ...day },
       otMin: Math.round(w.phase === 'overtime' ? (now - w.since) / 60000 : day.leftAt && day.overtime ? otLog[day.date] || 0 : 0),
@@ -76,7 +76,8 @@ export function createMockApi() {
   if (q.get('fw')) setTimeout(() => emit('fireworks', { until: Date.now() + Number(q.get('fw')) * 1000 }), 600);
   // 브라우저 미리보기: 이 페이지에서 키를 누르면 타자 효과
   window.addEventListener('keydown', (e) => emit('typing', { n: 1, enter: e.key === 'Enter' }));
-  const layoutState = { panel: q.has('panel'), side: q.get('side') || 'left', panelW: 384, treeW: 300, treeH: 500, offX: q.get('side') === 'right' ? 0 : 384, offY: 160 };
+  const layoutState = { offX: 0, offY: 0 };
+  const openPanel = () => window.open('settings.html' + location.search, 'xmas-settings', 'width=384,height=660');
   const timer = { phase: 'focus', running: true, endAt: Date.now() + 25 * 60000, remainingMs: 25 * 60000 };
   const state = () => (settings.workMode ? workTimer() : { ...timer, remainingMs: timer.running ? timer.endAt - Date.now() : timer.remainingMs, focusMin: settings.focusMin, breakMin: settings.breakMin });
   const emit = (k, d) => L[k].forEach((f) => f(d));
@@ -143,7 +144,7 @@ export function createMockApi() {
       pushWork();
       return workPublic();
     },
-    openWork: () => { layoutState.panel = true; emit('layout', { ...layoutState }); setTimeout(() => L.workFocus.forEach((f) => f()), 300); },
+    openWork: () => { if (location.pathname.endsWith('settings.html')) setTimeout(() => L.workFocus.forEach((f) => f()), 100); else openPanel(); },
     onWorkFocus: (cb) => L.workFocus.push(cb),
     onFireworks: (cb) => L.fireworks.push(cb),
     testFireworks: () => emit('fireworks', { until: Date.now() + 9000 }),
@@ -169,8 +170,8 @@ export function createMockApi() {
     dragStart: () => {},
     dragEnd: () => {},
     showMenu: () => {},
-    openSettings: () => { layoutState.panel = !layoutState.panel; emit('layout', { ...layoutState }); },
-    closeSettings: () => { layoutState.panel = false; emit('layout', { ...layoutState }); },
+    openSettings: () => openPanel(),
+    closeSettings: () => window.close(),
     getLayout: async () => ({ ...layoutState }),
     onLayout: (cb) => L.layout.push(cb),
     hide: () => {},

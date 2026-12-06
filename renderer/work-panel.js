@@ -25,7 +25,7 @@ export function initWorkPanel(api) {
   let P = null;
   const setDay = (partial) => api.setDay(partial).then(render);
 
-  // 선택 버튼들 (평소/외근/휴가, 반차, 오전/오후)
+  // 선택 버튼들 (평소/주말근무/외근/휴가, 반차, 오전/오후)
   const segs = { dayType: 'type', dayLeave: 'leave', dayLeaveWhen: 'leaveWhen' };
   for (const [id, key] of Object.entries(segs)) {
     $(id).querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setDay({ [key]: b.dataset.v })));
@@ -50,7 +50,7 @@ export function initWorkPanel(api) {
     tag.hidden = true;
     if (sc.off) {
       $('todayHours').textContent = sc.reason === 'vacation' ? '휴가 🏖' : '쉬는 날 ☕';
-      $('todaySub').textContent = sc.reason === 'vacation' ? '오늘은 일 생각 말고 푹 쉬어요' : '일하는 요일이 아니에요. 오늘 출근했다면 아래에서 시간을 적어 주세요.';
+      $('todaySub').textContent = sc.reason === 'vacation' ? '오늘은 일 생각 말고 푹 쉬어요' : '일하는 요일이 아니에요. 오늘 출근했다면 아래에서 ‘주말근무’를 눌러 주세요.';
     } else {
       $('todayHours').textContent = `${sc.start} – ${sc.end}`;
       const bits = [];
@@ -58,6 +58,7 @@ export function initWorkPanel(api) {
       if (d.overtime) bits.push(d.otUntil ? `야근 ${d.otUntil}까지 예정 ☔` : '야근 ☔');
       $('todaySub').textContent = bits.join(' · ');
       const tags = [];
+      if (d.type === 'weekend') tags.push('주말근무');
       if (d.type === 'outside') tags.push('외근');
       if (sc.leave) tags.push(sc.leave);
       if (d.start || d.end) tags.push('오늘만');
@@ -67,11 +68,18 @@ export function initWorkPanel(api) {
       }
     }
     const on = (id, v) => $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    // 원래 쉬는 요일이면 [쉬는 날 · 주말근무], 평일이면 [평소 · 외근 · 휴가]
+    const rest = !!sc.rest;
+    $('dayType').querySelectorAll('button').forEach((b) => {
+      const v = b.dataset.v;
+      if (v === 'normal') b.textContent = rest ? '쉬는 날' : '평소';
+      b.hidden = rest ? v !== 'normal' && v !== 'weekend' : v === 'weekend';
+    });
     on('dayType', d.type);
     on('dayLeave', d.leave);
     on('dayLeaveWhen', d.leaveWhen);
     $('leaveWhenRow').hidden = d.leave === 'none';
-    $('dayMore').hidden = d.type === 'vacation';
+    $('dayMore').hidden = d.type === 'vacation' || (sc.off && sc.reason === 'weekend');
     const ds = $('dayStart');
     const de = $('dayEnd');
     if (document.activeElement !== ds) ds.value = d.start || p.base.start;
