@@ -88,7 +88,7 @@
           <div id="otBox" class="ot-box">
             <button id="btnOvertime" class="primary rainy" type="button">☔ 오늘은 야근</button>
             <div id="otOn" hidden>
-              <div class="row">
+              <div class="row" id="otUntilRow">
                 <label>예상 퇴근</label>
                 <input type="time" id="otUntil" aria-label="야근 끝나는 예상 시간" />
               </div>
@@ -106,7 +106,7 @@
         </section>
 
         <section id="otSec" class="work-only">
-          <h2>야근 기록</h2>
+          <h2>추가 근무 기록</h2>
           <div class="ot-stats">
             <div class="tile"><span>이번 주</span><b id="otWeek">0분</b><small id="otWeekDays"></small></div>
             <div class="tile"><span>이번 달</span><b id="otMonth">0분</b><small id="otMonthDays"></small></div>
@@ -114,12 +114,12 @@
           </div>
           <details class="ot-more">
             <summary>날짜별 · 월별 보기</summary>
-            <h3>최근 야근</h3>
+            <h3>최근 추가 근무</h3>
             <ul id="otRecent" class="ot-list"></ul>
             <h3>올해 월별</h3>
             <ul id="otMonths" class="ot-list"></ul>
           </details>
-          <p class="hint">야근하는 날은 퇴근 시간이 정해져 있지 않아요. <b>퇴근 버튼</b>을 누른 시각에서 그날 퇴근 시간을 뺀 만큼 기록돼요. 버튼을 못 누르고 컴퓨터를 끄면 마지막으로 켜져 있던 시각으로 기록돼요.</p>
+          <p class="hint">평일 야근은 <b>정규 퇴근 시각부터</b>, 주말근무는 <b>출근 시각부터</b>(점심시간 빼고) <b>퇴근 버튼</b>을 누른 시각까지 기록돼요. 버튼을 못 누르고 컴퓨터를 끄면 마지막으로 켜져 있던 시각으로 기록돼요.</p>
         </section>
 
         <section>

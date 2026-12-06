@@ -79,7 +79,7 @@ let dragTimer = null;
 let W = null; // renderer/work-schedule.mjs (출퇴근 일정 계산)
 let day = null; // 오늘 하루만 쓰는 일정 (반차·오늘만 시간·휴가·야근)
 let rawDay = null;
-let otLog = {}; // 야근 기록 { 'YYYY-MM-DD': 분 }
+let otLog = {}; // 추가 근무 기록 (평일 야근 + 주말근무) { 'YYYY-MM-DD': 분 }
 
 // ---------------- 설정 저장/불러오기 ----------------
 const dataFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -159,6 +159,7 @@ function timerState() {
       running: true,
       endAt: w.endsAt,
       since: w.since,
+      weekend: w.weekend,
       reason: w.sched.reason,
       remainingMs: w.endsAt ? Math.max(0, w.endsAt - Date.now()) : 0,
       focusMin: settings.focusMin,
@@ -326,8 +327,8 @@ function workPublic() {
   const w = W.workState(settings, day, now);
   const sc = w.sched;
   let otMin = 0;
-  if (w.phase === 'overtime') otMin = (now - w.since) / 60000;
-  else if (day.leftAt && day.overtime) otMin = otLog[day.date] || 0;
+  if (w.extra) otMin = W.extraMin(settings, day, now);
+  else if (day.leftAt) otMin = otLog[day.date] || 0;
   return {
     mode: settings.workMode,
     ready: true,
@@ -348,7 +349,10 @@ function workPublic() {
     base: { start: settings.workStart, end: settings.workEnd, lunch: [settings.lunchStart, settings.lunchEnd] },
     day: { type: day.type, leave: day.leave, leaveWhen: day.leaveWhen, start: day.start, end: day.end, overtime: day.overtime, otUntil: day.otUntil, leftAt: day.leftAt, leftAuto: day.leftAuto },
     otMin: Math.round(otMin),
-    rain: settings.workMode && day.overtime && !day.leftAt,
+    rain: settings.workMode && W.extraOn(day, sc) && !day.leftAt,
+    extra: w.extra,
+    weekend: w.weekend,
+    canLeave: settings.workMode && (w.phase === 'overtime' || (w.weekend && w.extra)),
     stats: W.otStats(otLog, now),
   };
 }
@@ -367,6 +371,7 @@ function todaySummary() {
   let t = `오늘 ${P.sched.start}–${P.sched.end}`;
   if (P.sched.leave) t += ` · ${P.sched.leave}`;
   if (P.sched.lunch) t += ` · 점심 ${P.sched.lunch[0]}`;
+  if (P.weekend && !P.day.leftAt) t += ` · 주말근무 ☔ 추가 근무 ${W.fmtDur(P.otMin)}`;
   if (P.day.overtime && !P.day.leftAt) t += P.day.otUntil ? ` · 야근 ${P.day.otUntil}까지 ☔` : ' · 야근 ☔';
   return t;
 }
@@ -375,12 +380,13 @@ function todaySummary() {
 function rolloverDay(now) {
   const key = W.dateKey(now);
   if (day.date === key) return;
-  if (day.overtime && !day.leftAt) {
+  const osc = W.daySchedule(settings, day, day.date);
+  if (W.extraOn(day, osc) && !day.leftAt) {
     const cutoff = W.at(day.date, 1440 + 13 * 60);
     if (now < cutoff) return;
     // 퇴근 버튼을 안 누르고 지나감: 앱이 꺼져 있었으면 마지막으로 켜져 있던 시각, 계속 켜져 있었으면 예정 퇴근 시각으로 기록
-    const sc = W.daySchedule(settings, day, day.date);
-    const planned = W.otUntilAt(day, sc);
+    const sc = osc;
+    const planned = W.otUntilAt(day, sc) || (day.type === 'weekend' ? W.at(day.date, sc.end) : null);
     const leftAt = day.lastSeen && day.lastSeen < cutoff - 10 * 60000 ? day.lastSeen : planned || cutoff;
     closeOvertime(leftAt, true);
     log('overtime auto-closed', day.date, otLog[day.date] || 0);
@@ -393,8 +399,7 @@ function rolloverDay(now) {
 }
 
 function closeOvertime(leftAt, auto) {
-  const sc = W.daySchedule(settings, day, day.date);
-  const min = sc.off ? 0 : Math.max(0, Math.round((leftAt - W.at(day.date, sc.end)) / 60000));
+  const min = W.extraMin(settings, day, leftAt);
   if (min > 0) otLog[day.date] = min;
   else delete otLog[day.date];
   day.leftAt = leftAt;
@@ -413,7 +418,7 @@ function onWorkTransition(prev, cur) {
   if (p === 'lunch' && c === 'focus') return setBubble('점심 끝! 오후도 같이 힘내요 💪');
   if (p === 'before' && c === 'focus') return setBubble('출근! 오늘도 옆에서 응원할게요 🎄');
   if (c === 'after') return setBubble('퇴근 시간이에요! 오늘도 수고했어요 🎉');
-  if (c === 'overtime') return setBubble('야근 시작… 끝나면 아래 퇴근 버튼을 눌러 주세요 ☔');
+  if (c === 'overtime') return setBubble(cur.weekend ? '주말근무 퇴근 시간이 지났어요… 끝나면 퇴근 버튼을 눌러 주세요 ☔' : '야근 시작… 끝나면 아래 퇴근 버튼을 눌러 주세요 ☔');
 }
 
 function workTick() {
@@ -431,15 +436,15 @@ function workTick() {
   }
   lastWork = w;
   // 퇴근 1분 전: 트리 뒤에서 불꽃놀이 (야근하는 날은 빼고)
-  if (settings.endFireworks && !day.overtime && !day.leftAt && w.E && now >= w.E - 60000 && now < w.E && day.fw !== w.E) {
+  if (settings.endFireworks && !day.overtime && day.type !== 'weekend' && !day.leftAt && w.E && now >= w.E - 60000 && now < w.E && day.fw !== w.E) {
     day.fw = w.E;
     toTree('fireworks', { until: w.E + 5000 });
     setBubble('퇴근 1분 전! 오늘도 정말 수고했어요 🎆');
     if (settings.notify && Notification.isSupported()) new Notification({ title: 'Xmas Tree Mate', body: '퇴근 1분 전이에요 🎆', silent: true, icon: ICON }).show();
   }
-  if (w.phase === 'overtime') {
+  if (w.extra) {
     // 예정한 야근 시간이 되면 한 번 알려 줌
-    if (w.endsAt && now >= w.endsAt && !day.otRemind) {
+    if (w.phase === 'overtime' && w.endsAt && now >= w.endsAt && !day.otRemind) {
       day.otRemind = true;
       setBubble('예정한 퇴근 시간이에요! 끝났으면 퇴근 버튼을 눌러 주세요 🏃');
       saveData();
@@ -466,7 +471,7 @@ function setDay(partial) {
   // 휴가로 바꾸면 반차·시간 변경·야근은 의미 없음
   if (p.type === 'vacation') Object.assign(p, { leave: 'none', start: null, end: null, overtime: false, otUntil: null });
   const wasWeekend = day.type === 'weekend';
-  day = W.sanitizeDay({ ...day, ...p, date: day.date }, day.date);
+  day = W.normalizeDay(settings, W.sanitizeDay({ ...day, ...p, date: day.date }, day.date));
   if (day.overtime && !prevOt) {
     day.otRemind = false;
     if (!day.otUntil) {
@@ -478,7 +483,7 @@ function setDay(partial) {
     setBubble('야근 취소! 제시간에 퇴근해요 🌤');
   }
   if ('otUntil' in p) day.otRemind = false;
-  if (day.type === 'weekend' && !wasWeekend) setBubble('주말에도 출근이라니… 같이 힘내요 💼');
+  if (day.type === 'weekend' && !wasWeekend) setBubble('주말에도 출근이라니… 출근 시각부터 추가 근무로 쌓여요 ☔💼');
   else if (wasWeekend && day.type !== 'weekend' && !day.leftAt) setBubble('주말근무 취소! 푹 쉬어요 🛋');
   workChanged();
   return workPublic();
@@ -487,9 +492,9 @@ function setDay(partial) {
 function leaveWork() {
   if (!workOn() || day.leftAt) return workPublic();
   const now = Date.now();
-  if (day.overtime) {
+  if (W.extraOn(day, W.daySchedule(settings, day, day.date))) {
     const min = closeOvertime(now, false);
-    setBubble(min > 0 ? `야근 ${W.fmtDur(min)}, 정말 수고했어요 🌙 조심히 들어가요` : '퇴근! 오늘도 수고했어요 🎉');
+    setBubble(min > 0 ? `추가 근무 ${W.fmtDur(min)}, 정말 수고했어요 🌙 조심히 들어가요` : '퇴근! 오늘도 수고했어요 🎉');
   } else {
     day.leftAt = now;
     setBubble('퇴근! 오늘도 수고했어요 🎉');
@@ -502,7 +507,7 @@ function leaveWork() {
 
 function undoLeave() {
   if (!W || !day || !day.leftAt) return workPublic();
-  if (day.overtime) delete otLog[day.date];
+  delete otLog[day.date];
   day.leftAt = null;
   day.leftAuto = false;
   setBubble('퇴근 취소! 다시 같이 있어요 🎄');
@@ -847,7 +852,7 @@ function workMenu() {
     if (P.day.overtime) items.push({ label: '🌤 야근 취소', click: () => setDay({ overtime: false }) });
     else items.push({ label: '☔ 오늘은 야근', click: () => (setDay({ overtime: true }), openWork()) });
   }
-  if (P.phase === 'overtime' || (P.day.overtime && !P.day.leftAt)) items.push({ label: '🏃 퇴근하기', click: leaveWork });
+  if (P.canLeave || ((P.day.overtime || P.weekend) && !P.sched.off && !P.day.leftAt)) items.push({ label: '🏃 퇴근하기', click: leaveWork });
   if (P.day.leftAt) items.push({ label: '↩ 퇴근 취소', click: undoLeave });
   return items;
 }
@@ -860,7 +865,7 @@ function refreshTray() {
   const LABEL = { focus: '집중', break: '휴식', lunch: '점심', before: '출근 전', after: '퇴근', done: '퇴근', overtime: '야근', off: '쉬는 날' };
   const label = LABEL[st.phase] || '집중';
   let tip;
-  if (st.work && st.phase === 'overtime') tip = `Xmas Tree Mate · 야근 ${W.fmtDur((Date.now() - st.since) / 60000)}째`;
+  if (st.work && st.phase === 'overtime') tip = `Xmas Tree Mate · ${st.weekend ? '주말근무' : '야근'} ${W.fmtDur((Date.now() - st.since) / 60000)}째`;
   else if (st.work && !st.endAt) tip = `Xmas Tree Mate · ${label}`;
   else tip = `Xmas Tree Mate · ${label} ${m}분 남음${st.running ? '' : ' (일시정지)'}`;
   if (tip !== lastTip) {
@@ -1351,7 +1356,7 @@ if (!app.requestSingleInstanceLock()) {
     loadData();
     try {
       W = await import(require('url').pathToFileURL(path.join(__dirname, 'renderer', 'work-schedule.mjs')).href);
-      day = W.sanitizeDay(rawDay, W.dateKey(Date.now()));
+      day = W.normalizeDay(settings, W.sanitizeDay(rawDay, W.dateKey(Date.now())));
       rolloverDay(Date.now());
     } catch (e) {
       W = null;

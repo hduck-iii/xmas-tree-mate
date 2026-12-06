@@ -1,4 +1,4 @@
-// 설정 패널: 오늘 일정(반차·오늘만 시간·휴가·외근) · 오늘은 야근 · 퇴근 · 야근 기록
+// 설정 패널: 오늘 일정(반차·오늘만 시간·휴가·외근·주말근무) · 오늘은 야근 · 퇴근 · 추가 근무 기록
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
 function fmtDur(min) {
@@ -55,6 +55,7 @@ export function initWorkPanel(api) {
       $('todayHours').textContent = `${sc.start} – ${sc.end}`;
       const bits = [];
       if (sc.lunch) bits.push(`점심 ${sc.lunch[0]}–${sc.lunch[1]}`);
+      if (d.type === 'weekend') bits.push('출근부터 추가 근무 ☔');
       if (d.overtime) bits.push(d.otUntil ? `야근 ${d.otUntil}까지 예정 ☔` : '야근 ☔');
       $('todaySub').textContent = bits.join(' · ');
       const tags = [];
@@ -90,13 +91,20 @@ export function initWorkPanel(api) {
 
     // 야근 · 퇴근
     const workDay = !sc.off;
+    const wk = workDay && d.type === 'weekend'; // 주말근무: 출근부터 추가 근무, 야근 버튼 대신 바로 퇴근 버튼
     $('otBox').hidden = !workDay && !d.leftAt;
-    $('btnOvertime').hidden = !workDay || d.overtime || !!d.leftAt;
-    $('otOn').hidden = !d.overtime || !!d.leftAt;
+    $('btnOvertime').hidden = !workDay || wk || d.overtime || !!d.leftAt;
+    $('otOn').hidden = !(d.overtime || wk) || !!d.leftAt;
+    $('otUntilRow').hidden = wk;
+    $('btnOtCancel').hidden = wk;
     $('leftBox').hidden = !d.leftAt;
     const ou = $('otUntil');
     if (document.activeElement !== ou) ou.value = d.otUntil || '';
-    if (d.overtime && !d.leftAt) {
+    if (wk && !d.leftAt) {
+      $('otMsg').textContent = p.extra
+        ? `추가 근무 ${fmtDur(p.otMin)}째예요 (${sc.start}부터, 점심 빼고). 끝나면 퇴근하기를 눌러 주세요 ☔`
+        : `${sc.start} 출근부터 추가 근무로 쌓여요. 주말엔 비가 와요 ☔`;
+    } else if (d.overtime && !d.leftAt) {
       $('otMsg').textContent =
         p.phase === 'overtime'
           ? `야근 ${fmtDur(p.otMin)}째예요. 끝나면 퇴근하기를 눌러 주세요.`
@@ -104,12 +112,12 @@ export function initWorkPanel(api) {
     }
     if (d.leftAt) {
       $('leftMsg').textContent =
-        d.overtime && p.otMin > 0
-          ? `${hhmm(d.leftAt)} 퇴근 · 야근 ${fmtDur(p.otMin)} 기록했어요${d.leftAuto ? ' (퇴근 버튼을 못 눌러서 자동 기록)' : ''} 🌙`
+        p.otMin > 0
+          ? `${hhmm(d.leftAt)} 퇴근 · 추가 근무 ${fmtDur(p.otMin)} 기록했어요${d.leftAuto ? ' (퇴근 버튼을 못 눌러서 자동 기록)' : ''} 🌙`
           : `${hhmm(d.leftAt)} 퇴근했어요. 수고했어요 🎉`;
     }
 
-    // 야근 기록
+    // 추가 근무 기록
     const st = p.stats;
     $('otWeek').textContent = fmtDur(st.week);
     $('otMonth').textContent = fmtDur(st.month);
@@ -120,13 +128,13 @@ export function initWorkPanel(api) {
     const li = (a, b) => `<li><span>${a}</span><b>${b}</b></li>`;
     $('otRecent').innerHTML = st.recent.length ? st.recent.map(([k, v]) => li(md(k), fmtDur(v))).join('') : '<li class="empty">아직 기록이 없어요 🌤</li>';
     const months = st.months.map((v, i) => [i, v]).filter(([, v]) => v > 0);
-    $('otMonths').innerHTML = months.length ? months.map(([i, v]) => li(`${i + 1}월`, fmtDur(v))).join('') : '<li class="empty">올해는 야근이 없어요 🎉</li>';
+    $('otMonths').innerHTML = months.length ? months.map(([i, v]) => li(`${i + 1}월`, fmtDur(v))).join('') : '<li class="empty">올해는 추가 근무가 없어요 🎉</li>';
   }
 
   api.getWork().then(render);
   api.onWork(render);
   // 야근 중엔 몇 분째인지 계속 갱신
-  setInterval(() => P && P.phase === 'overtime' && api.getWork().then(render), 30000);
+  setInterval(() => P && (P.phase === 'overtime' || P.extra) && api.getWork().then(render), 30000);
   if (api.onWorkFocus)
     api.onWorkFocus(() => {
       const sec = $('todaySec');

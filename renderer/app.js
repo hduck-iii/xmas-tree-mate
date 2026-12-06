@@ -147,7 +147,7 @@ const snow = (() => {
 })();
 scene.add(snow.points);
 
-// ---------------- 비 (야근하는 날) / 불꽃놀이 (퇴근 1분 전) ----------------
+// ---------------- 비 (야근·주말근무 하는 날) / 불꽃놀이 (퇴근 1분 전) ----------------
 const rain = createRain(THREE);
 scene.add(rain.points);
 const fw = createFireworks(document.getElementById('fw'));
@@ -398,7 +398,7 @@ function pillParts(ts, now = Date.now()) {
     return { label: ts.phase === 'break' ? '휴식' : '집중', text: fmt(rem), rest: ts.phase === 'break', paused: !ts.running };
   }
   const ph = ts.phase;
-  if (ph === 'overtime') return { label: '야근', text: fmt(now - ts.since, true), ot: true };
+  if (ph === 'overtime') return { label: ts.weekend ? '추가 근무' : '야근', text: fmt(now - ts.since, true), ot: true };
   if (ph === 'off') return { label: ts.reason === 'vacation' ? '휴가' : '쉬는 날', text: '푹 쉬어요', rest: true };
   if (ts.endAt) return { label: WORK_LABEL[ph] || '집중', text: fmt(ts.endAt - now), rest: ph !== 'focus' };
   return { label: WORK_LABEL[ph] || '퇴근', text: '수고했어요 🎉', rest: true };
@@ -424,7 +424,7 @@ let work = null;
 function applyWork(w) {
   work = w;
   rain.on = !!(w && w.rain);
-  leaveBtn.hidden = !(w && w.mode && w.phase === 'overtime');
+  leaveBtn.hidden = !(w && w.mode && (w.canLeave ?? w.phase === 'overtime'));
   applyWeather();
 }
 function applyWeather() {

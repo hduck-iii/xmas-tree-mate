@@ -60,14 +60,17 @@ export function createMockApi() {
       sched: { off: sc.off, rest: sc.rest, reason: sc.reason, start: sc.off ? null : W.min2hm(sc.start), end: sc.off ? null : W.min2hm(sc.end), lunch: sc.lunch ? sc.lunch.map(W.min2hm) : null, leave: W.leaveLabel(day) },
       base: { start: settings.workStart, end: settings.workEnd, lunch: [settings.lunchStart, settings.lunchEnd] },
       day: { ...day },
-      otMin: Math.round(w.phase === 'overtime' ? (now - w.since) / 60000 : day.leftAt && day.overtime ? otLog[day.date] || 0 : 0),
-      rain: settings.workMode && day.overtime && !day.leftAt,
+      otMin: w.extra ? W.extraMin(settings, day, now) : day.leftAt ? otLog[day.date] || 0 : 0,
+      rain: settings.workMode && W.extraOn(day, sc) && !day.leftAt,
+      extra: w.extra,
+      weekend: w.weekend,
+      canLeave: settings.workMode && (w.phase === 'overtime' || (w.weekend && w.extra)),
       stats: W.otStats(otLog, now),
     };
   };
   const workTimer = () => {
     const w = W.workState(settings, day, Date.now());
-    return { work: true, phase: w.phase, running: true, endAt: w.endsAt, since: w.since, reason: w.sched.reason, remainingMs: 0, focusMin: settings.focusMin, breakMin: settings.breakMin };
+    return { work: true, phase: w.phase, running: true, endAt: w.endsAt, since: w.since, weekend: w.weekend, reason: w.sched.reason, remainingMs: 0, focusMin: settings.focusMin, breakMin: settings.breakMin };
   };
   const pushWork = () => {
     emit('work', workPublic());
@@ -120,19 +123,18 @@ export function createMockApi() {
     setDay: async (p) => {
       const prev = day.overtime;
       if (p.type === 'vacation') Object.assign(p, { leave: 'none', start: null, end: null, overtime: false, otUntil: null });
-      day = W.sanitizeDay({ ...day, ...p, date: day.date }, day.date);
+      day = W.normalizeDay(settings, W.sanitizeDay({ ...day, ...p, date: day.date }, day.date));
       if (day.overtime && !prev && !day.otUntil) day.otUntil = W.min2hm(W.daySchedule(settings, day, day.date).end + 180);
       if (day.overtime && !prev) emit('bubble', { message: `오늘은 야근이에요 (${day.otUntil}까지 예정)… 비가 오네요 ☔`, persist: true });
       pushWork();
       return workPublic();
     },
     leaveWork: async () => {
-      const w = W.workState(settings, day, Date.now());
+      const m = W.extraMin(settings, day, Date.now());
       day.leftAt = Date.now();
-      if (day.overtime && w.E) {
-        const m = Math.max(0, Math.round((day.leftAt - w.E) / 60000));
-        if (m) otLog[day.date] = m;
-        emit('bubble', { message: `야근 ${W.fmtDur(m)}, 정말 수고했어요 🌙`, persist: true });
+      if (m) {
+        otLog[day.date] = m;
+        emit('bubble', { message: `추가 근무 ${W.fmtDur(m)}, 정말 수고했어요 🌙`, persist: true });
       }
       emit('fireworks', { until: Date.now() + 6000 });
       pushWork();

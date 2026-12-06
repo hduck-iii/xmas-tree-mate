@@ -120,12 +120,46 @@ export function otUntilAt(day, sc) {
   return at(day.date, m);
 }
 
+// ---------------- 추가 근무 ----------------
+// 평일 야근: 정규 퇴근 시각부터 / 주말근무: 출근 시각부터 (점심시간은 뺌)
+export function isWeekendWork(day, sc) {
+  return !sc.off && day.type === 'weekend';
+}
+export function extraOn(day, sc) {
+  return !sc.off && (!!day.overtime || day.type === 'weekend');
+}
+
+// 평일에 '오늘만 시간'으로 퇴근을 정규 퇴근보다 늦게 적으면 → 정규 퇴근부터 야근으로 바꿈
+// (예: 18시 퇴근인데 오늘만 22:00 → 18:00까지 근무 + 22:00까지 야근 예정)
+export function normalizeDay(s, day) {
+  if (!day || day.type === 'weekend' || day.type === 'vacation' || !day.end) return day;
+  const reg = daySchedule(s, { ...day, end: null }, day.date);
+  const cur = daySchedule(s, day, day.date);
+  if (reg.off || cur.off || cur.end <= reg.end) return day;
+  return { ...day, end: null, overtime: true, otUntil: day.end };
+}
+
+// t 시각까지 쌓인 추가 근무 (분)
+export function extraMin(s, day, t) {
+  const sc = daySchedule(s, day, day.date);
+  if (!extraOn(day, sc)) return 0;
+  const weekend = day.type === 'weekend';
+  const from = at(day.date, weekend ? sc.start : sc.end);
+  let ms = t - from;
+  if (weekend && sc.lunch) {
+    const a = Math.max(from, at(day.date, sc.lunch[0]));
+    const b = Math.min(t, at(day.date, sc.lunch[1]));
+    if (b > a) ms -= b - a;
+  }
+  return Math.max(0, Math.round(ms / 60000));
+}
+
 // 지금 무엇을 하는 시간인지
 // phase: off(휴가/쉬는 날) before(출근 전) focus break lunch after(퇴근 후) overtime(야근) done(퇴근 버튼 누름)
 export function workState(s, day, now) {
   const key = day.date;
   const sc = daySchedule(s, day, key);
-  const r = { date: key, sched: sc, phase: 'off', endsAt: null, startAt: null, since: null, S: null, E: null, key: '' };
+  const r = { date: key, sched: sc, phase: 'off', endsAt: null, startAt: null, since: null, S: null, E: null, key: '', extra: false, weekend: false };
   if (sc.off) {
     r.key = `${key}|off`;
     if (day.leftAt) r.phase = 'done';
@@ -135,12 +169,15 @@ export function workState(s, day, now) {
   const E = at(key, sc.end);
   r.S = S;
   r.E = E;
+  r.weekend = isWeekendWork(day, sc);
+  // 추가 근무가 쌓이는 중 (비·퇴근 버튼)
+  r.extra = extraOn(day, sc) && !day.leftAt && now >= (r.weekend ? S : E);
   if (day.leftAt) {
     r.phase = 'done';
   } else if (now >= E) {
-    if (day.overtime) {
+    if (extraOn(day, sc)) {
       r.phase = 'overtime';
-      r.since = E;
+      r.since = now - extraMin(s, day, now) * 60000; // 지금까지 쌓인 추가 근무만큼
       r.startAt = E;
       r.endsAt = otUntilAt(day, sc);
     } else r.phase = 'after';
@@ -178,7 +215,7 @@ export function workState(s, day, now) {
   return r;
 }
 
-// 야근 기록: { 'YYYY-MM-DD': 분 }
+// 추가 근무 기록: { 'YYYY-MM-DD': 분 }
 export function otStats(log, now) {
   const d = new Date(now);
   const today = dateKey(now);
