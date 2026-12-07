@@ -66,6 +66,7 @@ export function createMockApi() {
       weekend: w.weekend,
       canLeave: settings.workMode && (w.phase === 'overtime' || (w.weekend && w.extra)),
       stats: W.otStats(otLog, now),
+      log: otLog,
     };
   };
   const workTimer = () => {
@@ -140,6 +141,7 @@ export function createMockApi() {
       pushWork();
       return workPublic();
     },
+    setExtra: async (k, m) => { if (m > 0) otLog[k] = m; else delete otLog[k]; pushWork(); return workPublic(); },
     unleaveWork: async () => {
       if (day.overtime) delete otLog[day.date];
       day.leftAt = null;

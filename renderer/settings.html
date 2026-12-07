@@ -119,7 +119,22 @@
             <h3>올해 월별</h3>
             <ul id="otMonths" class="ot-list"></ul>
           </details>
-          <p class="hint">평일 야근은 <b>정규 퇴근 시각부터</b>, 주말근무는 <b>출근 시각부터</b>(점심시간 빼고) <b>퇴근 버튼</b>을 누른 시각까지 기록돼요. 버튼을 못 누르고 컴퓨터를 끄면 마지막으로 켜져 있던 시각으로 기록돼요.</p>
+          <details class="ot-more" id="otEdit">
+            <summary>✎ 기록 고치기</summary>
+            <div class="ot-edit">
+              <div class="row"><label>날짜</label><input type="date" id="otEditDate" aria-label="고칠 날짜" /></div>
+              <div class="row">
+                <label>추가 근무</label>
+                <span class="times"><input type="number" id="otEditH" min="0" max="48" aria-label="시간" /><i>시간</i><input type="number" id="otEditM" min="0" max="59" aria-label="분" /><i>분</i></span>
+              </div>
+              <p class="hint" id="otEditNow"></p>
+              <div class="btn-row">
+                <button id="btnOtSave" class="primary" type="button">저장</button>
+                <button id="btnOtDel" class="ghost" type="button">이 날 기록 지우기</button>
+              </div>
+            </div>
+          </details>
+          <p class="hint">평일 야근은 <b>정규 퇴근 시각부터</b>, 주말근무는 <b>출근 시각부터</b>(점심시간 빼고) <b>퇴근 버튼</b>을 누른 시각까지 기록돼요. 버튼을 못 누르고 컴퓨터를 끄면 마지막으로 켜져 있던 시각으로 기록돼요. 시간이 잘못 쌓였으면 <b>기록 고치기</b>나 최근 기록을 눌러 바꿀 수 있어요.</p>
         </section>
 
         <section>

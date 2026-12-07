@@ -354,6 +354,7 @@ function workPublic() {
     weekend: w.weekend,
     canLeave: settings.workMode && (w.phase === 'overtime' || (w.weekend && w.extra)),
     stats: W.otStats(otLog, now),
+    log: otLog,
   };
 }
 function broadcastWork() {
@@ -383,6 +384,23 @@ function rolloverDay(now) {
   const osc = W.daySchedule(settings, day, day.date);
   if (W.extraOn(day, osc) && !day.leftAt) {
     const cutoff = W.at(day.date, 1440 + 13 * 60);
+    // 컴퓨터가 꺼져 있다가(또는 잠자기) 날짜가 바뀐 뒤 켜졌으면 → 13시까지 기다리지 않고 꺼진 시각으로 바로 마감
+    const wasOff = day.lastSeen > 0 && now - day.lastSeen > 20 * 60000;
+    if (wasOff && now < cutoff) {
+      closeOvertime(day.lastSeen, true);
+      const t = new Date(day.lastSeen);
+      const hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+      const msg = `어제는 컴퓨터가 꺼진 ${hm}까지로 추가 근무 ${W.fmtDur(otLog[day.date] || 0)}을 기록했어요. 다르면 설정에서 고쳐 주세요 ✎`;
+      setBubble(msg);
+      setTimeout(() => setBubble(msg), 8000); // 켜질 때 인사·응원에 묻히지 않게 한 번 더
+      log('extra closed at last seen', day.date, hm, otLog[day.date] || 0);
+      day = W.freshDay(key);
+      lastWork = null;
+      saveData();
+      broadcastWork();
+      emitTimer();
+      return;
+    }
     if (now < cutoff) return;
     // 퇴근 버튼을 안 누르고 지나감: 앱이 꺼져 있었으면 마지막으로 켜져 있던 시각, 계속 켜져 있었으면 예정 퇴근 시각으로 기록
     const sc = osc;
@@ -512,6 +530,18 @@ function undoLeave() {
   day.leftAuto = false;
   setBubble('퇴근 취소! 다시 같이 있어요 🎄');
   workChanged();
+  return workPublic();
+}
+
+// 설정 → 추가 근무 기록 고치기
+function setExtra(date, min) {
+  if (!W || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return workPublic();
+  const m = Math.round(Number(min));
+  if (Number.isFinite(m) && m > 0) otLog[date] = Math.min(48 * 60, m);
+  else delete otLog[date];
+  log('extra edited', date, otLog[date] || 0);
+  saveData();
+  broadcastWork();
   return workPublic();
 }
 
@@ -1194,6 +1224,7 @@ ipcMain.handle('work:get', () => workPublic());
 ipcMain.handle('work:day', (_e, partial) => setDay(partial));
 ipcMain.handle('work:leave', () => leaveWork());
 ipcMain.handle('work:unleave', () => undoLeave());
+ipcMain.handle('work:extra', (_e, date, min) => setExtra(date, min));
 ipcMain.on('work:open', openWork);
 ipcMain.on('fireworks:test', () => toTree('fireworks', { until: Date.now() + 9000 }));
 ipcMain.on('timer:toggle', timerToggle);

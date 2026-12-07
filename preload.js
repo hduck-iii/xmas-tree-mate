@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('treeApi', {
   setDay: (partial) => ipcRenderer.invoke('work:day', partial),
   leaveWork: () => ipcRenderer.invoke('work:leave'),
   unleaveWork: () => ipcRenderer.invoke('work:unleave'),
+  setExtra: (date, min) => ipcRenderer.invoke('work:extra', date, min),
   openWork: () => ipcRenderer.send('work:open'),
   onWorkFocus: (cb) => on('work:focus', cb),
   onFireworks: (cb) => on('fireworks', cb),

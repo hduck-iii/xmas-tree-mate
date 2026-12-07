@@ -798,6 +798,30 @@ html[data-work='on'] .manual-only {
 #panel .ot-list b {
   font-variant-numeric: tabular-nums;
 }
+#panel .ot-list li[data-k] {
+  cursor: pointer;
+}
+#panel .ot-list li[data-k]:hover {
+  color: var(--gold);
+}
+#panel .ot-edit {
+  margin-top: 8px;
+}
+#panel input[type='date'],
+#panel input[type='number'] {
+  color-scheme: dark;
+  background: #0d1611;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  padding: 5px 6px;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#panel input[type='number'] {
+  width: 54px;
+}
 #panel .ot-list li.empty {
   color: var(--soft);
   justify-content: center;

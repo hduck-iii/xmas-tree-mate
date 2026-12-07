@@ -39,6 +39,45 @@ export function initWorkPanel(api) {
   $('btnLeave').addEventListener('click', () => api.leaveWork().then(render));
   $('btnUnleave').addEventListener('click', () => api.unleaveWork().then(render));
 
+  // 추가 근무 기록 고치기 (컴퓨터를 꺼서 시간이 잘못 쌓였을 때 등)
+  const ed = { date: $('otEditDate'), h: $('otEditH'), m: $('otEditM'), now: $('otEditNow') };
+  const fillEdit = (k) => {
+    if (!k) return;
+    ed.date.value = k;
+    const v = (P && P.log && P.log[k]) || 0;
+    ed.h.value = Math.floor(v / 60);
+    ed.m.value = v % 60;
+    ed.now.textContent = v ? `지금 기록: ${md(k)} ${fmtDur(v)}` : `${md(k)}: 기록 없음`;
+  };
+  const openEdit = (k) => {
+    $('otEdit').open = true;
+    fillEdit(k);
+    $('otEdit').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    ed.h.focus();
+  };
+  ed.date.addEventListener('change', () => fillEdit(ed.date.value));
+  $('otEdit').addEventListener('toggle', () => $('otEdit').open && !ed.date.value && P && fillEdit(P.date));
+  const saveExtra = (min) => {
+    const k = ed.date.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !api.setExtra) return;
+    api.setExtra(k, min).then((p) => {
+      render(p);
+      fillEdit(k);
+      ed.now.textContent = min > 0 ? `저장했어요 ✓ ${md(k)} ${fmtDur(min)}` : `지웠어요 ✓ ${md(k)}`;
+    });
+  };
+  $('btnOtSave').addEventListener('click', () => {
+    const h = Math.max(0, Math.floor(Number(ed.h.value) || 0));
+    const m = Math.max(0, Math.floor(Number(ed.m.value) || 0));
+    saveExtra(Math.min(48 * 60, h * 60 + m));
+  });
+  $('btnOtDel').addEventListener('click', () => saveExtra(0));
+  // 최근 기록을 누르면 바로 고치기
+  $('otRecent').addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-k]');
+    if (li) openEdit(li.dataset.k);
+  });
+
   function render(p) {
     if (!p || !p.ready) return;
     P = p;
@@ -126,7 +165,7 @@ export function initWorkPanel(api) {
     $('otMonthDays').textContent = st.monthDays ? `${st.monthDays}일` : '없음';
     $('otYearDays').textContent = st.yearDays ? `${st.yearDays}일` : '없음';
     const li = (a, b) => `<li><span>${a}</span><b>${b}</b></li>`;
-    $('otRecent').innerHTML = st.recent.length ? st.recent.map(([k, v]) => li(md(k), fmtDur(v))).join('') : '<li class="empty">아직 기록이 없어요 🌤</li>';
+    $('otRecent').innerHTML = st.recent.length ? st.recent.map(([k, v]) => li(md(k), fmtDur(v)).replace('<li>', `<li data-k="${k}" title="눌러서 고치기">`)).join('') : '<li class="empty">아직 기록이 없어요 🌤</li>';
     const months = st.months.map((v, i) => [i, v]).filter(([, v]) => v > 0);
     $('otMonths').innerHTML = months.length ? months.map(([i, v]) => li(`${i + 1}월`, fmtDur(v))).join('') : '<li class="empty">올해는 추가 근무가 없어요 🎉</li>';
   }
